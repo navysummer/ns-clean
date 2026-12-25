@@ -5295,6 +5295,22 @@ mod ui_tests {
         for sel in ["btn-scan", "btn-settings", "btn-clean", "btn-rescan", "dir-input"] {
             assert!(cx.debug_bounds(sel).is_some(), "最小窗口下缺少元素 {sel}");
         }
+        click(cx, "btn-settings");
+        let b = bounds(cx, "settings-modal");
+        assert!(
+            b.size.height <= px(640.0),
+            "最小窗口下设置弹层高度不应超出窗口: {:?}",
+            b.size
+        );
+        click(cx, "btn-settings-close");
+        click(cx, "btn-about");
+        let b = bounds(cx, "about-modal");
+        assert!(
+            b.size.height <= px(640.0),
+            "最小窗口下介绍弹层高度不应超出窗口: {:?}",
+            b.size
+        );
+        click(cx, "btn-about-close");
         let _ = std::fs::remove_dir_all(cfg_path.parent().unwrap());
         let _ = read(cx, &view, |a| a.phase.clone());
     }
