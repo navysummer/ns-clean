@@ -4205,7 +4205,7 @@ mod tests {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
-    use gpui::{ClipboardItem, Modifiers, TestAppContext, VisualTestContext, px, size};
+    use gpui::{ClipboardItem, Modifiers, TestAppContext, VisualTestContext, point, px, size};
 
     fn draw(cx: &mut VisualTestContext) {
         cx.update(|window, cx| {
@@ -5282,6 +5282,56 @@ mod ui_tests {
                 assert!(matches!(app.phase, Phase::Ready));
             });
         });
+    }
+
+    #[gpui::test]
+    fn ui_settings_mask_and_escape_save_config(cx: &mut TestAppContext) {
+        let cfg_path = std::env::temp_dir().join(format!(
+            "ns-clean-ui-config-close-{}/config.json",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(cfg_path.parent().unwrap());
+        let (view, cx) = cx.add_window_view(|_window, cx| {
+            CleanApp::new_with_config(
+                cx,
+                config::AppConfig::default(),
+                Some(cfg_path.clone()),
+                false,
+            )
+        });
+        cx.simulate_resize(size(px(1180.0), px(760.0)));
+        cx.update(|window, _| window.activate_window());
+        draw(cx);
+
+        click(cx, "btn-settings");
+        click(cx, "tab-llm");
+        type_text(cx, "llm-base-url", "https://mask.example.com/v1");
+        cx.simulate_click(point(px(5.0), px(5.0)), Modifiers::default());
+        draw(cx);
+        assert!(!read(cx, &view, |a| a.show_settings));
+        assert_eq!(
+            config::load_from(&cfg_path).llm_base_url,
+            "https://mask.example.com/v1",
+            "点击遮罩关闭设置时应保存配置"
+        );
+
+        click(cx, "btn-settings");
+        click(cx, "tab-llm");
+        click(cx, "llm-base-url");
+        for _ in 0..40 {
+            cx.simulate_keystrokes("backspace");
+        }
+        draw(cx);
+        type_text(cx, "llm-base-url", "https://esc.example.com/v1");
+        cx.simulate_keystrokes("escape");
+        draw(cx);
+        assert!(!read(cx, &view, |a| a.show_settings));
+        assert_eq!(
+            config::load_from(&cfg_path).llm_base_url,
+            "https://esc.example.com/v1",
+            "按 Esc 关闭设置时应保存配置"
+        );
+        let _ = std::fs::remove_dir_all(cfg_path.parent().unwrap());
     }
 
     #[gpui::test]
