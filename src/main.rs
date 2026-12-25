@@ -548,7 +548,7 @@ impl CleanApp {
             let outcome: Result<Vec<String>, String> = bg
                 .spawn(async move {
                     http_block_on(async move {
-                        let client = reqwest::Client::new();
+                        let client = http_client();
                         let url = llm::LlmFormat::models_endpoint(&base_url);
                         let req = llm::apply_auth(client.get(&url), &format, &api_key);
                         match req.send().await {
@@ -627,7 +627,7 @@ impl CleanApp {
             let outcome: Result<String, String> = bg
                 .spawn(async move {
                     http_block_on(async move {
-                        let client = reqwest::Client::new();
+                        let client = http_client();
                         let url = format.endpoint(&base_url);
                         let body = llm::build_request(&model, &prompt, &format);
                         let req = llm::apply_auth(client.post(&url), &format, &api_key).json(&body);
@@ -1176,6 +1176,13 @@ fn http_block_on<F: std::future::Future>(fut: F) -> F::Output {
         .build()
         .expect("初始化 HTTP 运行时失败")
         .block_on(fut)
+}
+
+fn http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(60))
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
 }
 
 fn snippet(text: &str) -> String {
