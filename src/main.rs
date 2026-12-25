@@ -1004,6 +1004,8 @@ impl CleanApp {
         self.ai_seq = self.ai_seq.wrapping_add(1);
         self.ai_clean_review.clear();
         self.ai_clean_loading = false;
+        self.focused_field = None;
+        self.needs_root_focus = true;
         self.confirm_scroll.set_offset(point(px(0.0), px(0.0)));
         self.status = "请核对清理清单；确认后才会执行。".into();
         if self.llm_ready() {
@@ -1157,6 +1159,8 @@ impl CleanApp {
         }
         self.show_settings = true;
         self.show_about = false;
+        self.focused_field = None;
+        self.needs_root_focus = true;
         self.settings_scroll.set_offset(point(px(0.0), px(0.0)));
         cx.notify();
     }
@@ -1167,6 +1171,8 @@ impl CleanApp {
         }
         self.show_about = true;
         self.show_settings = false;
+        self.focused_field = None;
+        self.needs_root_focus = true;
         self.about_scroll.set_offset(point(px(0.0), px(0.0)));
         cx.notify();
     }
