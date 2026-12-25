@@ -290,6 +290,12 @@ impl CleanApp {
         cx.notify();
     }
 
+    fn clear_model_list(&mut self) {
+        self.llm_models.clear();
+        self.llm_models_note.clear();
+        self.model_dropdown_open = false;
+    }
+
     fn expand_user_path(part: &str) -> PathBuf {
         let part = part.trim();
         let unquoted = if part.len() >= 2
@@ -410,6 +416,9 @@ impl CleanApp {
             Self::paste_into(text, cursor, cx, newline_to_comma);
             self.cursor_visible = true;
             self.settings_save_note.clear();
+            if matches!(field, TextField::BaseUrl | TextField::ApiKey) {
+                self.clear_model_list();
+            }
             if field == TextField::Dir {
                 self.dir_error = false;
             }
@@ -429,6 +438,9 @@ impl CleanApp {
         }
         self.cursor_visible = true;
         self.settings_save_note.clear();
+        if matches!(field, TextField::BaseUrl | TextField::ApiKey) {
+            self.clear_model_list();
+        }
         if field == TextField::Dir {
             self.dir_error = false;
         }
@@ -572,7 +584,6 @@ impl CleanApp {
         }
         self.llm_fetching_models = true;
         self.llm_error.clear();
-        self.llm_models.clear();
         self.llm_models_note = "获取中…".into();
         self.settings_save_note.clear();
         cx.notify();
@@ -1957,7 +1968,7 @@ fn settings_llm_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp>
                             false,
                             cx.listener(|this, _ev, w, cx| {
                                 this.llm_format = llm::LlmFormat::OpenAiChat;
-                                this.model_dropdown_open = false;
+                                this.clear_model_list();
                                 this.settings_save_note.clear();
                                 w.focus(&this.root_focus, cx);
                                 cx.notify();
@@ -1970,7 +1981,7 @@ fn settings_llm_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp>
                             false,
                             cx.listener(|this, _ev, w, cx| {
                                 this.llm_format = llm::LlmFormat::OpenAiResponse;
-                                this.model_dropdown_open = false;
+                                this.clear_model_list();
                                 this.settings_save_note.clear();
                                 w.focus(&this.root_focus, cx);
                                 cx.notify();
@@ -1983,7 +1994,7 @@ fn settings_llm_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp>
                             false,
                             cx.listener(|this, _ev, w, cx| {
                                 this.llm_format = llm::LlmFormat::AnthropicMessages;
-                                this.model_dropdown_open = false;
+                                this.clear_model_list();
                                 this.settings_save_note.clear();
                                 w.focus(&this.root_focus, cx);
                                 cx.notify();
@@ -4637,6 +4648,46 @@ mod ui_tests {
         cx.simulate_keystrokes("cmd-o");
         draw(cx);
         assert!(!cx.did_prompt_for_paths(), "设置弹层打开时 Cmd/Ctrl+O 不应弹出目录选择器");
+
+        // 修改接口格式、Base URL 或 API Key 后，旧模型列表失效并收起下拉。
+        click(cx, "model-select");
+        assert!(read(cx, &view, |a| a.model_dropdown_open));
+        let modal = bounds(cx, "settings-modal");
+        cx.simulate_click(
+            point(modal.origin.x + px(120.0), modal.origin.y + px(28.0)),
+            Modifiers::default(),
+        );
+        draw(cx);
+        assert!(!read(cx, &view, |a| a.model_dropdown_open));
+        click(cx, "btn-fmt-resp");
+        assert!(read(cx, &view, |a| a.llm_models.is_empty()));
+        assert!(read(cx, &view, |a| a.llm_models_note.is_empty()));
+        assert!(!read(cx, &view, |a| a.model_dropdown_open));
+        assert_eq!(read(cx, &view, |a| a.llm_model_id.clone()), "m3", "已选模型应保留");
+
+        cx.update(|_, cx| {
+            view.update(cx, |app, cx| {
+                app.llm_models = vec!["m1".into()];
+                app.llm_models_note = "已获取 1 个模型，点击选择".into();
+                cx.notify();
+            });
+        });
+        draw(cx);
+        type_text(cx, "llm-base-url", "https://api.example.com/v1");
+        assert!(read(cx, &view, |a| a.llm_models.is_empty()), "修改 Base URL 应清空旧模型列表");
+        assert!(read(cx, &view, |a| a.llm_models_note.is_empty()));
+
+        cx.update(|_, cx| {
+            view.update(cx, |app, cx| {
+                app.llm_models = vec!["m1".into()];
+                app.llm_models_note = "已获取 1 个模型，点击选择".into();
+                cx.notify();
+            });
+        });
+        draw(cx);
+        type_text(cx, "llm-api-key", "sk-test");
+        assert!(read(cx, &view, |a| a.llm_models.is_empty()), "修改 API Key 应清空旧模型列表");
+        assert!(read(cx, &view, |a| a.llm_models_note.is_empty()));
     }
 
     #[gpui::test]
