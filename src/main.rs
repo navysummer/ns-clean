@@ -4608,6 +4608,10 @@ mod safety_tests {
 
     #[test]
     fn protected_root_ancestor_and_cache_exceptions() {
+        // 跨平台通用：大小写差异与 `..` 都不能绕过受保护目录判定。
+        assert!(scan::is_protected_root(Path::new("/tmp/documents")));
+        assert!(scan::is_protected_root(Path::new("/tmp/DOCUMENTS/sub")));
+        assert!(scan::is_protected_root(Path::new("/tmp/a/../Documents")));
         #[cfg(target_os = "macos")]
         {
             assert!(scan::is_protected_root(Path::new(
