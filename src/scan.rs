@@ -923,6 +923,11 @@ fn worker_loop(
                     Some(cat) if matches_ext_filter(&path, &ext_filter) => {
                         // 仅候选文件做一次 metadata（大小 + mtime）
                         if let Ok(md) = entry.metadata() {
+                            if is_link_like(&md) {
+                                local.skipped_links += 1;
+                                *local.kept_map.entry(task.dir.clone()).or_insert(0) += 1;
+                                continue;
+                            }
                             local.candidates.push(Candidate {
                                 path: path.clone(),
                                 size: md.len(),
