@@ -3130,8 +3130,10 @@ impl Render for CleanApp {
                 .into_iter()
                 .map(|(cat, n, b)| format!("{}：{} 项 · {}", cat.label(), n, scan::fmt_bytes(b)))
                 .collect();
+            let list_total = selected.len();
             let list_items: Vec<Div> = selected
                 .iter()
+                .take(200)
                 .map(|c| {
                     div()
                         .text_xs()
@@ -3239,6 +3241,17 @@ impl Render for CleanApp {
                                             .gap(px(3.0))
                                             .children(list_items),
                                     )
+                                    .child(if list_total > 200 {
+                                        div()
+                                            .text_xs()
+                                            .text_color(rgb(TEXT_FAINT))
+                                            .child(format!(
+                                                "… 其余 {} 项未在此展开；执行时仍按完整清单逐项复核。",
+                                                list_total - 200
+                                            ))
+                                    } else {
+                                        div()
+                                    })
                                     .child(if self.llm_ready() {
                                         div()
                                             .flex()
