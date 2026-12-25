@@ -265,6 +265,9 @@ pub fn execute(
         if canonical_roots.iter().any(|r| r == &d_canonical) {
             continue;
         }
+        if !canonical_roots.iter().any(|r| d_canonical.starts_with(r)) {
+            continue;
+        }
         // 只考虑已删文件祖先链上的目录，避免误碰无关空目录
         let on_chain = removed_canonical_files
             .iter()
