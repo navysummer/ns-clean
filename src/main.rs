@@ -4770,11 +4770,20 @@ mod ui_tests {
         click(cx, "tab-llm");
         type_text(cx, "llm-base-url", &format!("http://{addr}/v1"));
         type_text(cx, "llm-api-key", "sk-test");
+        assert_eq!(read(cx, &view, |a| a.focused_field), Some(TextField::ApiKey));
         click(cx, "btn-fetch-models");
+        assert!(
+            read(cx, &view, |a| a.focused_field.is_none()),
+            "点击获取模型列表后应释放输入焦点"
+        );
         wait_for(cx, &view, &|a| !a.llm_fetching_models && a.llm_models.len() == 2);
         assert_eq!(read(cx, &view, |a| a.llm_model_id.clone()), "mock-model-1");
         assert!(read(cx, &view, |a| a.llm_models_note.contains("已获取 2 个模型")));
         click(cx, "model-1");
+        assert!(
+            read(cx, &view, |a| a.focused_field.is_none()),
+            "点击模型列表项后应释放输入焦点"
+        );
         assert_eq!(read(cx, &view, |a| a.llm_model_id.clone()), "mock-model-2");
         click(cx, "model-0");
         assert_eq!(read(cx, &view, |a| a.llm_model_id.clone()), "mock-model-1");
