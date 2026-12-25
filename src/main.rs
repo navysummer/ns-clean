@@ -3761,6 +3761,22 @@ mod tests {
         {
             assert!(scan::is_dangerous_root(&home.join("Library")), "~/Library 应被拒绝");
             assert!(!scan::is_dangerous_root(&home.join("Library/Caches")), "~/Library/Caches 应允许");
+            assert!(
+                scan::is_dangerous_root(&home.join("Library/Application Support/Code")),
+                "应用数据总目录的直接子目录应被拒绝"
+            );
+            assert!(
+                scan::is_dangerous_root(&home.join("Library/Containers/com.docker.docker")),
+                "Containers 的直接子目录应被拒绝"
+            );
+            assert!(
+                !scan::is_dangerous_root(&home.join("Library/Application Support/Google/Chrome/Default/Cache")),
+                "更深的缓存子目录应允许"
+            );
+            assert!(
+                !scan::is_dangerous_root(&home.join("Library/Containers/com.docker.docker/Data/vms")),
+                "更深的容器数据子目录应允许"
+            );
         }
         let base = std::env::temp_dir().join(format!("ns-clean-danger-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);

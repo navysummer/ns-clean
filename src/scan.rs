@@ -609,6 +609,21 @@ pub fn is_dangerous_root(path: &Path) -> bool {
         if rel.iter().any(|r| path_eq_ci(&p, &h.join(r))) {
             return true;
         }
+        // 应用数据总目录的直接子目录（如 Application Support/Code、Containers/<app>）
+        // 仍属于过大的应用数据范围；更深的缓存子目录（.../Cache 等）仍允许。
+        if let Some(parent) = p.parent() {
+            let app_data_parents = [
+                "Library/Application Support",
+                "Library/Containers",
+                "Library/Group Containers",
+            ];
+            if app_data_parents
+                .iter()
+                .any(|r| path_eq_ci(parent, &h.join(r)))
+            {
+                return true;
+            }
+        }
     }
 
     #[cfg(target_os = "windows")]
