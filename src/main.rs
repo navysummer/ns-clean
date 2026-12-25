@@ -268,6 +268,28 @@ impl CleanApp {
         }
     }
 
+    fn expand_user_path(part: &str) -> PathBuf {
+        let part = part.trim();
+        let unquoted = if part.len() >= 2
+            && ((part.starts_with('"') && part.ends_with('"'))
+                || (part.starts_with('\'') && part.ends_with('\'')))
+        {
+            part[1..part.len() - 1].trim()
+        } else {
+            part
+        };
+        if unquoted == "~" || unquoted.starts_with("~/") || unquoted.starts_with("~\\") {
+            if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+                let home = PathBuf::from(home);
+                if unquoted == "~" {
+                    return home;
+                }
+                return home.join(&unquoted[2..]);
+            }
+        }
+        PathBuf::from(unquoted)
+    }
+
     fn parse_custom_dirs(text: &str) -> Vec<PathBuf> {
         let mut out: Vec<PathBuf> = Vec::new();
         for raw in text.split([',', ';', '\n', '\r']) {
@@ -275,7 +297,7 @@ impl CleanApp {
             if part.is_empty() {
                 continue;
             }
-            let pb = PathBuf::from(part);
+            let pb = Self::expand_user_path(part);
             if !out.iter().any(|p| p == &pb) {
                 out.push(pb);
             }
@@ -3582,6 +3604,16 @@ mod tests {
             vec![PB::from("/tmp/a"), PB::from("/tmp/b"), PB::from("/tmp/c")]
         );
         assert!(CleanApp::parse_custom_dirs("  , ; \n ").is_empty());
+    }
+
+    #[test]
+    fn parse_custom_dirs_expands_tilde_and_strips_quotes() {
+        let dirs = CleanApp::parse_custom_dirs("\"/tmp/a b\", '/tmp/c'");
+        assert_eq!(dirs, vec![PB::from("/tmp/a b"), PB::from("/tmp/c")]);
+        if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+            let dirs = CleanApp::parse_custom_dirs("~/Downloads, ~");
+            assert_eq!(dirs, vec![PB::from(home.clone()).join("Downloads"), PB::from(home)]);
+        }
     }
 
     #[test]
