@@ -3034,7 +3034,7 @@ impl Render for CleanApp {
                                     ]))
                                     .child(about_section("安全边界", &[
                                         "不跟随符号链接、junction 与其他 reparse point；主目录、系统目录、应用数据总目录等范围过大的路径会被拒绝作为扫描根。",
-                                        "受保护目录不再强制排除：若你明确选择 Documents、Keychains、浏览器配置等目录，会按自选目录规则扫描其普通文件，请自行核对风险。",
+                                        "受保护目录不再强制排除：若你明确选择 Documents、Keychains、浏览器配置或 .ssh / .aws 等凭据目录，会按自选目录规则扫描其普通文件，请自行核对风险。",
                                     ]))
                                     .child(about_section("批次清单与复扫验证", &[
                                         "每批写入 $TMPDIR/ns-clean-batches/<batch>.manifest.txt，记录路径、大小、类别、状态与回滚说明；执行后可用「复扫」以相同范围核对，失败或跳过项会保留供逐项处理。",
@@ -4146,6 +4146,8 @@ mod tests {
             assert!(scan::is_dangerous_root(Path::new("/Users/other/Downloads")), "其他用户主目录应拒绝");
             assert!(!scan::is_dangerous_root(Path::new("/private/tmp")), "临时目录应允许");
             assert!(!scan::is_dangerous_root(Path::new("/private/var/folders/aa/bb")), "临时目录应允许");
+            assert!(!scan::is_dangerous_root(&home.join(".ssh")), "凭据目录不再作为危险根拒绝");
+            assert!(!scan::is_dangerous_root(&home.join(".aws")), "凭据目录不再作为危险根拒绝");
         }
         #[cfg(target_os = "linux")]
         {
@@ -4154,6 +4156,8 @@ mod tests {
             assert!(scan::is_dangerous_root(Path::new("/var/log")), "系统日志目录后代应拒绝");
             assert!(scan::is_dangerous_root(Path::new("/home/other/Downloads")), "其他用户主目录应拒绝");
             assert!(!scan::is_dangerous_root(Path::new("/tmp/ns-clean-test")), "临时目录应允许");
+            assert!(!scan::is_dangerous_root(&home.join(".ssh")), "凭据目录不再作为危险根拒绝");
+            assert!(!scan::is_dangerous_root(&home.join(".aws")), "凭据目录不再作为危险根拒绝");
         }
         let base = std::env::temp_dir().join(format!("ns-clean-danger-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);

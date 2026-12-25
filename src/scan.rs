@@ -402,10 +402,6 @@ pub fn is_dangerous_root(path: &Path) -> bool {
             ".config",
             ".local",
             ".local/share",
-            ".ssh",
-            ".gnupg",
-            ".aws",
-            ".kube",
         ];
         if rel.iter().any(|r| path_eq_ci(&p, &h.join(r))) {
             return true;
@@ -506,10 +502,6 @@ pub fn is_dangerous_root(path: &Path) -> bool {
             ".local",
             ".local/share",
             ".mozilla",
-            ".ssh",
-            ".gnupg",
-            ".aws",
-            ".kube",
         ];
         if rel.iter().any(|r| path_eq_ci(&p, &h.join(r))) {
             return true;

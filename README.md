@@ -13,7 +13,7 @@ Rust + GPUI 的谨慎清理工具，支持 **macOS / Windows / Linux** 三平台
 - 执行只删已勾选的末级候选文件；目录仅在删除后确为空（`remove_dir` 前复核为空）时才删。
   含保留项的目录不会被删，扫描根目录本身永不删除。绝不用 `remove_dir_all`。
 - 不跟随符号链接 / junction / reparse point；主目录、系统目录、应用数据总目录等危险根会被拒绝作为扫描根。
-- 受保护目录不再强制排除：明确选择 Documents、Keychains、浏览器配置等目录时，会按自选目录规则扫描其普通文件，请自行核对风险。
+- 受保护目录不再强制排除：明确选择 Documents、Keychains、浏览器配置或 `.ssh` / `.aws` 等凭据目录时，会按自选目录规则扫描其普通文件，请自行核对风险。
 - 每批写清单到 `$TMPDIR/ns-clean-batches/*.manifest.txt`，保留逐项状态供复扫核对。
 
 ## 快速扫描算法
