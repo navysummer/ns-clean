@@ -621,6 +621,13 @@ impl CleanApp {
         }
     }
 
+    fn reset_scan_advice_state(&mut self) {
+        self.ai_busy = false;
+        if self.ai_result == "AI 分析中…" {
+            self.ai_result.clear();
+        }
+    }
+
     fn spawn_llm_request(&mut self, prompt: String, purpose: LlmPurpose, cx: &mut Context<Self>) {
         self.ai_seq = self.ai_seq.wrapping_add(1);
         let seq = self.ai_seq;
@@ -1002,6 +1009,7 @@ impl CleanApp {
         }
         self.phase = Phase::Confirming;
         self.ai_seq = self.ai_seq.wrapping_add(1);
+        self.reset_scan_advice_state();
         self.ai_clean_review.clear();
         self.ai_clean_loading = false;
         self.focused_field = None;
@@ -1019,6 +1027,7 @@ impl CleanApp {
             self.phase = Phase::Ready;
         }
         self.ai_seq = self.ai_seq.wrapping_add(1);
+        self.reset_scan_advice_state();
         self.ai_clean_loading = false;
         self.ai_clean_review.clear();
         self.status = "已取消清理，未做任何改动。".into();
@@ -1033,7 +1042,7 @@ impl CleanApp {
         let _ = self.save_config();
         self.phase = Phase::Executing;
         self.ai_seq = self.ai_seq.wrapping_add(1);
-        self.ai_busy = false;
+        self.reset_scan_advice_state();
         self.ai_clean_loading = false;
         self.needs_root_focus = true;
         self.status = "执行中…仅删除已批准的末级候选文件；目录仅在其变空后删除。".into();
@@ -1142,6 +1151,7 @@ impl CleanApp {
         if self.phase == Phase::Confirming {
             self.phase = Phase::Ready;
             self.ai_seq = self.ai_seq.wrapping_add(1);
+            self.reset_scan_advice_state();
             self.ai_clean_loading = false;
             self.ai_clean_review.clear();
             self.status = "已取消清理，未做任何改动。".into();
@@ -4985,6 +4995,37 @@ mod ui_tests {
                 app.mark_llm_request(LlmPurpose::ScanAdvice);
                 assert!(app.ai_busy);
                 assert!(!app.ai_clean_loading, "扫描建议取代清理复核后应清除复核忙碌态");
+            });
+        });
+    }
+
+    #[gpui::test]
+    fn ui_confirm_cancels_inflight_scan_advice_state(cx: &mut TestAppContext) {
+        let (view, cx) = new_app(cx);
+        cx.update(|_, cx| {
+            view.update(cx, |app, cx| {
+                app.selection.insert(PathBuf::from("/tmp/ns-clean-placeholder"));
+                app.ai_busy = true;
+                app.ai_result = "AI 分析中…".into();
+                app.open_confirm(cx);
+                assert!(!app.ai_busy, "打开确认弹层后旧扫描建议请求已失效，不应保留忙碌态");
+                assert!(app.ai_result.is_empty(), "被取消的扫描建议占位文案应清除");
+                assert!(matches!(app.phase, Phase::Confirming));
+
+                app.ai_busy = true;
+                app.ai_result = "AI 分析中…".into();
+                app.cancel_confirm(cx);
+                assert!(!app.ai_busy);
+                assert!(app.ai_result.is_empty());
+                assert!(matches!(app.phase, Phase::Ready));
+
+                app.phase = Phase::Confirming;
+                app.ai_busy = true;
+                app.ai_result = "AI 分析中…".into();
+                app.close_overlays(cx);
+                assert!(!app.ai_busy);
+                assert!(app.ai_result.is_empty());
+                assert!(matches!(app.phase, Phase::Ready));
             });
         });
     }
