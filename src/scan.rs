@@ -915,6 +915,7 @@ struct LocalResult {
 fn worker_loop(
     queue: Arc<WorkQueue>,
     roots: Arc<Vec<ScanRoot>>,
+    child_roots: Arc<HashSet<PathBuf>>,
     budget: Arc<AtomicUsize>,
     max_entries: usize,
     ext_filter: Arc<Vec<String>>,
@@ -983,6 +984,10 @@ fn worker_loop(
                 if is_protected(&path) {
                     local.excluded_kept += 1;
                     *local.kept_map.entry(task.dir.clone()).or_insert(0) += 1;
+                    continue;
+                }
+                // 更具体的子根会单独作为种子扫描，父根不再重复进入其子树。
+                if child_roots.contains(&path) {
                     continue;
                 }
                 subdirs.push(DirTask {
@@ -1069,23 +1074,30 @@ pub fn scan_with_options(roots: &[ScanRoot], max_entries: usize, options: &ScanO
     }
     let mut seed_count = 0usize;
     let mut seeded: HashSet<PathBuf> = HashSet::new();
-    for &(idx, root) in &valid_roots {
-        let norm_key: PathBuf = root.path.components().collect();
+    let valid_keys: Vec<(usize, &ScanRoot, PathBuf)> = valid_roots
+        .iter()
+        .map(|&(idx, root)| (idx, root, root.path.components().collect::<PathBuf>()))
+        .collect();
+    // 被有效父根包含的子根仍单独作为种子，但父根遍历到该目录时不再进入，
+    // 这样更具体的自选根可以使用自己的分类规则，且不会重复枚举。
+    let child_roots: HashSet<PathBuf> = valid_keys
+        .iter()
+        .filter(|(_, _, key)| {
+            valid_keys
+                .iter()
+                .any(|(_, _, other)| other != key && key.starts_with(other))
+        })
+        .map(|(_, _, key)| key.clone())
+        .collect();
+    for (idx, root, norm_key) in &valid_keys {
         if !seeded.insert(norm_key.clone()) {
-            continue;
-        }
-        // 子根被有效父根包含时跳过重复种子；无效父根不会阻塞子根。
-        if valid_roots.iter().any(|(_, other)| {
-            let ok: PathBuf = other.path.components().collect();
-            ok != norm_key && norm_key.starts_with(&ok)
-        }) {
             continue;
         }
         out.scanned_roots.push(norm_key.clone());
         out.scanned_labels.push(root.label.clone());
         queue.push(DirTask {
-            dir: norm_key,
-            root_idx: idx,
+            dir: norm_key.clone(),
+            root_idx: *idx,
         });
         seed_count += 1;
     }
@@ -1098,14 +1110,16 @@ pub fn scan_with_options(roots: &[ScanRoot], max_entries: usize, options: &ScanO
         .unwrap_or(4)
         .clamp(1, 16);
     let budget = Arc::new(AtomicUsize::new(0));
+    let child_roots = Arc::new(child_roots);
 
     let mut handles = Vec::with_capacity(worker_count);
     for _ in 0..worker_count {
         let q = Arc::clone(&queue);
         let r = Arc::clone(&roots_arc);
+        let c = Arc::clone(&child_roots);
         let b = Arc::clone(&budget);
         let f = Arc::clone(&ext_filter);
-        handles.push(std::thread::spawn(move || worker_loop(q, r, b, max_entries, f)));
+        handles.push(std::thread::spawn(move || worker_loop(q, r, c, b, max_entries, f)));
     }
 
     let mut seen: HashSet<PathBuf> = HashSet::new();

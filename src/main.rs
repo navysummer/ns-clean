@@ -3638,6 +3638,47 @@ mod tests {
     }
 
     #[test]
+    fn nested_custom_root_overrides_parent_classification_without_duplicates() {
+        let base = std::env::temp_dir().join(format!("ns-clean-nested-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let downloads = base.join("Downloads");
+        let sub = downloads.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(downloads.join("installer.dmg"), b"dmg").unwrap();
+        std::fs::write(sub.join("installer.dmg"), b"dmg").unwrap();
+        std::fs::write(sub.join("notes.txt"), b"txt").unwrap();
+        let mk = |path: PathBuf, category: scan::Category, label: &str| scan::ScanRoot {
+            path,
+            category,
+            label: label.into(),
+            rule: "测试".into(),
+            is_user_selected: category == scan::Category::CustomDir,
+        };
+        let roots = vec![
+            mk(downloads.clone(), scan::Category::DownloadsInstaller, "下载目录"),
+            mk(sub.clone(), scan::Category::CustomDir, "自选目录"),
+        ];
+        let result = scan::scan(&roots, 1000);
+        assert_eq!(result.candidates.len(), 3, "父根与子根不应重复枚举");
+        let sub_candidates: Vec<_> = result
+            .candidates
+            .iter()
+            .filter(|c| c.path.starts_with(&sub))
+            .collect();
+        assert_eq!(sub_candidates.len(), 2);
+        assert!(sub_candidates
+            .iter()
+            .all(|c| c.category == scan::Category::CustomDir));
+        assert!(result
+            .candidates
+            .iter()
+            .any(|c| c.path == downloads.join("installer.dmg")
+                && c.category == scan::Category::DownloadsInstaller));
+        assert_eq!(result.scanned_roots.len(), 2);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn downloads_scope_only_yields_top_level_tree() {
         // 只扫自选目录时结果应以该目录为顶层，不混入默认规则根的兄弟树
         let base = std::env::temp_dir().join(format!("ns-clean-downloads-{}", std::process::id()));
