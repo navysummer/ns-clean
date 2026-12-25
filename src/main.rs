@@ -353,6 +353,9 @@ impl CleanApp {
         cursor: &mut usize,
     ) {
         let cmd = mods.platform || mods.control;
+        if cmd && !matches!(key, "left" | "right" | "home" | "end" | "backspace" | "delete") {
+            return;
+        }
         match key {
             "left" => {
                 if cmd {
@@ -545,9 +548,16 @@ impl CleanApp {
         self.tasks.push(task);
     }
 
+    fn mark_llm_request(&mut self, purpose: LlmPurpose) {
+        // 新请求会取代旧请求：忙碌状态只跟随最新请求，避免旧响应被丢弃后永久卡在“分析中”。
+        self.ai_busy = matches!(purpose, LlmPurpose::ScanAdvice);
+        self.ai_clean_loading = matches!(purpose, LlmPurpose::CleanReview);
+    }
+
     fn spawn_llm_request(&mut self, prompt: String, purpose: LlmPurpose, cx: &mut Context<Self>) {
         self.ai_seq = self.ai_seq.wrapping_add(1);
         let seq = self.ai_seq;
+        self.mark_llm_request(purpose);
         let base_url = self.llm_base_url.trim().to_string();
         let api_key = self.llm_api_key.clone();
         let model = self.llm_model_id.trim().to_string();
@@ -952,6 +962,8 @@ impl CleanApp {
         }
         let _ = self.save_config();
         self.phase = Phase::Executing;
+        self.ai_seq = self.ai_seq.wrapping_add(1);
+        self.ai_busy = false;
         self.ai_clean_loading = false;
         self.status = "执行中…仅删除已批准的末级候选文件；目录仅在其变空后删除。".into();
         cx.notify();
@@ -3552,6 +3564,14 @@ mod tests {
         CleanApp::apply_edit("delete", None, &cmd, &mut text, &mut cursor);
         assert_eq!(text, "abc");
         assert_eq!(cursor, 3);
+
+        // 带 Cmd/Ctrl 的普通字符快捷键不应把字符插入输入框。
+        let mut text = String::from("abc");
+        let mut cursor = 1usize;
+        CleanApp::apply_edit("a", Some("a"), &cmd, &mut text, &mut cursor);
+        CleanApp::apply_edit("r", Some("r"), &ctrl, &mut text, &mut cursor);
+        assert_eq!(text, "abc");
+        assert_eq!(cursor, 1);
     }
 
     #[test]
@@ -4386,6 +4406,24 @@ mod ui_tests {
         stop.store(true, Ordering::Relaxed);
         let _ = server.join();
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[gpui::test]
+    fn ui_ai_request_state_follows_latest_purpose(cx: &mut TestAppContext) {
+        let (view, cx) = new_app(cx);
+        cx.update(|_, cx| {
+            view.update(cx, |app, _| {
+                app.ai_busy = true;
+                app.mark_llm_request(LlmPurpose::CleanReview);
+                assert!(!app.ai_busy, "清理复核取代扫描建议后应清除扫描忙碌态");
+                assert!(app.ai_clean_loading);
+
+                app.ai_clean_loading = true;
+                app.mark_llm_request(LlmPurpose::ScanAdvice);
+                assert!(app.ai_busy);
+                assert!(!app.ai_clean_loading, "扫描建议取代清理复核后应清除复核忙碌态");
+            });
+        });
     }
 
     #[gpui::test]
