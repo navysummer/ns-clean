@@ -537,6 +537,7 @@ fn path_starts_with_ci(path: &Path, base: &Path) -> bool {
 /// 自选扫描根是否落在受保护范围内：
 /// - 根自身命中受保护后缀 → 拒绝；
 /// - 根位于受保护目录内部 → 拒绝（用户内容目录一律拒绝；浏览器/应用配置目录下仅放行明确的缓存子目录）。
+///
 /// 先规范化路径，避免 `..` 或大小写差异绕过红线。
 pub fn is_protected_root(path: &Path) -> bool {
     let p = norm_path(path);
