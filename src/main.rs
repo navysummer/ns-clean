@@ -135,10 +135,12 @@ struct CleanApp {
     llm_key_visible: bool,
     llm_model_id: String,
     llm_models: Vec<String>,
+    model_dropdown_open: bool,
     llm_format: llm::LlmFormat,
     llm_fetching_models: bool,
     llm_models_note: String,
     llm_error: String,
+    settings_save_note: String,
     ai_busy: bool,
     ai_seq: u64,
     ai_result: String,
@@ -221,10 +223,12 @@ impl CleanApp {
             llm_key_visible: false,
             llm_model_id: cfg.llm_model_id,
             llm_models: Vec::new(),
+            model_dropdown_open: false,
             llm_format: cfg.llm_format,
             llm_fetching_models: false,
             llm_models_note: String::new(),
             llm_error: String::new(),
+            settings_save_note: String::new(),
             ai_busy: false,
             ai_seq: 0,
             ai_result: String::new(),
@@ -270,6 +274,20 @@ impl CleanApp {
             Some(path) => config::save_to(path, &cfg),
             None => Ok(()),
         }
+    }
+
+    fn save_settings(&mut self, cx: &mut Context<Self>) {
+        match self.save_config() {
+            Ok(()) => {
+                self.status = "设置已保存。".into();
+                self.settings_save_note = "已保存".into();
+            }
+            Err(e) => {
+                self.status = format!("配置保存失败：{e}");
+                self.settings_save_note = format!("保存失败：{e}");
+            }
+        }
+        cx.notify();
     }
 
     fn expand_user_path(part: &str) -> PathBuf {
@@ -388,6 +406,7 @@ impl CleanApp {
             let (text, cursor) = self.field_text_mut(field);
             Self::paste_into(text, cursor, cx, newline_to_comma);
             self.cursor_visible = true;
+            self.settings_save_note.clear();
             if field == TextField::Dir {
                 self.dir_error = false;
             }
@@ -406,6 +425,7 @@ impl CleanApp {
             Self::apply_edit(key, ev.keystroke.key_char.as_deref(), &mods, text, cursor);
         }
         self.cursor_visible = true;
+        self.settings_save_note.clear();
         if field == TextField::Dir {
             self.dir_error = false;
         }
@@ -553,6 +573,7 @@ impl CleanApp {
         self.llm_error.clear();
         self.llm_models.clear();
         self.llm_models_note = "获取中…".into();
+        self.settings_save_note.clear();
         cx.notify();
         let api_key = self.llm_api_key.clone();
         let format = self.llm_format.clone();
@@ -619,6 +640,7 @@ impl CleanApp {
                             app.llm_model_id = app.llm_models[0].clone();
                         }
                         app.llm_error.clear();
+                        app.settings_save_note.clear();
                     }
                     Err(e) => {
                         app.llm_models_note.clear();
@@ -965,6 +987,7 @@ impl CleanApp {
                     app.dir_cursor = app.custom_dir_text.chars().count();
                     app.dir_error = false;
                     app.scope_only = true;
+                    app.settings_save_note.clear();
                     app.status = if added == 0 {
                         "所选目录已在扫描范围中。".into()
                     } else {
@@ -1166,6 +1189,8 @@ impl CleanApp {
                 self.status = format!("配置保存失败：{e}");
             }
             self.show_settings = false;
+            self.model_dropdown_open = false;
+            self.settings_save_note.clear();
             self.focused_field = None;
             changed = true;
         }
@@ -1194,6 +1219,8 @@ impl CleanApp {
         }
         self.show_settings = true;
         self.show_about = false;
+        self.model_dropdown_open = false;
+        self.settings_save_note.clear();
         self.focused_field = None;
         self.needs_root_focus = true;
         self.settings_scroll.set_offset(point(px(0.0), px(0.0)));
@@ -1211,6 +1238,8 @@ impl CleanApp {
         }
         self.show_about = true;
         self.show_settings = false;
+        self.model_dropdown_open = false;
+        self.settings_save_note.clear();
         self.focused_field = None;
         self.needs_root_focus = true;
         self.about_scroll.set_offset(point(px(0.0), px(0.0)));
@@ -1222,6 +1251,8 @@ impl CleanApp {
             self.status = format!("配置保存失败：{e}");
         }
         self.show_settings = false;
+        self.model_dropdown_open = false;
+        self.settings_save_note.clear();
         self.focused_field = None;
         self.needs_root_focus = true;
         cx.notify();
@@ -1602,6 +1633,7 @@ fn settings_scan_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp
                         this.file_ext_text.clear();
                         this.file_ext_cursor = 0;
                         this.cursor_visible = true;
+                        this.settings_save_note.clear();
                         w.focus(&this.root_focus, cx);
                         cx.notify();
                     }),
@@ -1781,20 +1813,47 @@ fn settings_llm_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp>
                         .gap(px(8.0))
                         .child(
                             div()
+                                .id("model-select")
+                                .debug_selector(|| "model-select".into())
                                 .flex_1()
                                 .min_w(px(0.0))
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .gap(px(8.0))
                                 .px(px(12.0))
                                 .py(px(8.0))
                                 .rounded(px(8.0))
                                 .border_1()
-                                .border_color(stroke(46))
+                                .border_color(if app.model_dropdown_open { stroke(120) } else { stroke(46) })
                                 .bg(rgb(BG2))
                                 .text_xs()
                                 .text_color(if model_id.is_empty() { rgb(TEXT_FAINT) } else { rgb(TEXT) })
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_ellipsis()
-                                .child(if model_id.is_empty() { "未选择模型".to_string() } else { model_id.clone() }),
+                                .cursor_pointer()
+                                .hover(|s| s.border_color(stroke(100)))
+                                .on_click(cx.listener(|this, _ev, w, cx| {
+                                    w.focus(&this.root_focus, cx);
+                                    this.model_dropdown_open = !this.model_dropdown_open;
+                                    cx.notify();
+                                }))
+                                .child(
+                                    div()
+                                        .min_w(px(0.0))
+                                        .whitespace_nowrap()
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .child(if model_id.is_empty() {
+                                            "未选择模型".to_string()
+                                        } else {
+                                            model_id.clone()
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .text_color(rgb(TEXT_FAINT))
+                                        .child(if app.model_dropdown_open { "▴" } else { "▾" }),
+                                ),
                         )
                         .child(ghost_button(
                             "btn-fetch-models",
@@ -1806,6 +1865,72 @@ fn settings_llm_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp>
                             }),
                         )),
                 )
+                .child(if app.model_dropdown_open {
+                    div()
+                        .id("model-dropdown")
+                        .debug_selector(|| "model-dropdown".into())
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .p(px(4.0))
+                        .rounded(px(8.0))
+                        .border_1()
+                        .border_color(stroke(82))
+                        .bg(rgb(BG1))
+                        .max_h(px(180.0))
+                        .overflow_y_scroll()
+                        .track_scroll(&app.models_scroll)
+                        .child(if models.is_empty() {
+                            div()
+                                .px(px(8.0))
+                                .py(px(5.0))
+                                .text_xs()
+                                .text_color(rgb(TEXT_FAINT))
+                                .child(if fetching {
+                                    "获取中…".to_string()
+                                } else {
+                                    "暂无模型，请先点击「获取模型列表」".to_string()
+                                })
+                        } else {
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.0))
+                                .children(
+                                    models
+                                        .iter()
+                                        .enumerate()
+                                        .map(|(i, m)| {
+                                            let mid = m.clone();
+                                            let selected = m == model_id;
+                                            div()
+                                                .id(SharedString::from(format!("model-{i}")))
+                                                .debug_selector(move || format!("model-{i}"))
+                                                .px(px(8.0))
+                                                .py(px(5.0))
+                                                .rounded(px(6.0))
+                                                .border_1()
+                                                .border_color(if selected { stroke(112) } else { rgba(0) })
+                                                .bg(if selected { rgba((ACCENT << 8) | 20) } else { rgba(0) })
+                                                .text_xs()
+                                                .text_color(if selected { rgb(ACCENT3) } else { rgb(TEXT_DIM) })
+                                                .cursor_pointer()
+                                                .hover(|s| s.bg(rgba(0xffebc8 << 8 | 10)))
+                                                .on_click(cx.listener(move |this, _ev: &gpui::ClickEvent, w, cx| {
+                                                    this.llm_model_id = mid.clone();
+                                                    this.model_dropdown_open = false;
+                                                    this.settings_save_note.clear();
+                                                    w.focus(&this.root_focus, cx);
+                                                    cx.notify();
+                                                }))
+                                                .child(format!("{} {}", if selected { "✓" } else { "·" }, m))
+                                        })
+                                        .collect::<Vec<_>>(),
+                                )
+                        })
+                } else {
+                    div().id("model-dropdown-closed")
+                })
                 .child(if !app.llm_models_note.is_empty() {
                     div().text_xs().text_color(rgb(TEXT_FAINT)).child(app.llm_models_note.clone())
                 } else {
@@ -1830,6 +1955,8 @@ fn settings_llm_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp>
                             false,
                             cx.listener(|this, _ev, w, cx| {
                                 this.llm_format = llm::LlmFormat::OpenAiChat;
+                                this.model_dropdown_open = false;
+                                this.settings_save_note.clear();
                                 w.focus(&this.root_focus, cx);
                                 cx.notify();
                             }),
@@ -1841,6 +1968,8 @@ fn settings_llm_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp>
                             false,
                             cx.listener(|this, _ev, w, cx| {
                                 this.llm_format = llm::LlmFormat::OpenAiResponse;
+                                this.model_dropdown_open = false;
+                                this.settings_save_note.clear();
                                 w.focus(&this.root_focus, cx);
                                 cx.notify();
                             }),
@@ -1852,6 +1981,8 @@ fn settings_llm_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp>
                             false,
                             cx.listener(|this, _ev, w, cx| {
                                 this.llm_format = llm::LlmFormat::AnthropicMessages;
+                                this.model_dropdown_open = false;
+                                this.settings_save_note.clear();
                                 w.focus(&this.root_focus, cx);
                                 cx.notify();
                             }),
@@ -1862,57 +1993,6 @@ fn settings_llm_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp>
             div().text_xs().text_color(rgb(DANGER)).child(format!("⚠ {}", error))
         } else {
             div()
-        })
-        .child(if !models.is_empty() {
-            div()
-                .id("models-scroll")
-                .flex()
-                .flex_col()
-                .gap(px(3.0))
-                .max_h(px(180.0))
-                .overflow_y_scroll()
-                .track_scroll(&app.models_scroll)
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(2.0))
-                        .children(
-                            models
-                                .iter()
-                                .enumerate()
-                                .map(|(i, m)| {
-                                    let mid = m.clone();
-                                    let selected = m == model_id;
-                                    div()
-                                        .id(SharedString::from(format!("model-{i}")))
-                                        .debug_selector(move || format!("model-{i}"))
-                                        .px(px(8.0))
-                                        .py(px(5.0))
-                                        .rounded(px(6.0))
-                                        .border_1()
-                                        .border_color(if selected { stroke(112) } else { rgba(0) })
-                                        .bg(if selected { rgba((ACCENT << 8) | 20) } else { rgba(0) })
-                                        .text_xs()
-                                        .text_color(if selected { rgb(ACCENT3) } else { rgb(TEXT_DIM) })
-                                        .cursor_pointer()
-                                        .hover(|s| s.bg(rgba(0xffebc8 << 8 | 10)))
-                                        .on_click(cx.listener(move |this, _ev: &gpui::ClickEvent, w, cx| {
-                                            this.llm_model_id = mid.clone();
-                                            w.focus(&this.root_focus, cx);
-                                            cx.notify();
-                                        }))
-                                        .child(format!("{} {}", if selected { "✓" } else { "·" }, m))
-                                })
-                                .collect::<Vec<_>>(),
-                        ),
-                )
-        } else {
-            div()
-                .id("models-none")
-                .text_xs()
-                .text_color(rgb(TEXT_FAINT))
-                .child("尚未获取模型列表；填写 Base URL 后点「获取模型列表」，只能从列表中选择模型。")
         })
         .child(
             div()
@@ -2424,6 +2504,7 @@ impl Render for CleanApp {
                                 false,
                                 cx.listener(|this, _ev: &gpui::ClickEvent, _w, cx| {
                                     this.scope_only = true;
+                                    this.settings_save_note.clear();
                                     let _ = this.save_config();
                                     cx.notify();
                                 }),
@@ -2435,6 +2516,7 @@ impl Render for CleanApp {
                                 false,
                                 cx.listener(|this, _ev: &gpui::ClickEvent, _w, cx| {
                                     this.scope_only = false;
+                                    this.settings_save_note.clear();
                                     let _ = this.save_config();
                                     cx.notify();
                                 }),
@@ -3062,6 +3144,7 @@ impl Render for CleanApp {
                                             })
                                             .on_click(cx.listener(|this, _ev, w, cx| {
                                                 this.settings_tab = SettingsTab::Scan;
+                                                this.model_dropdown_open = false;
                                                 w.focus(&this.root_focus, cx);
                                                 cx.notify();
                                             }))
@@ -3089,6 +3172,7 @@ impl Render for CleanApp {
                                             })
                                             .on_click(cx.listener(|this, _ev, w, cx| {
                                                 this.settings_tab = SettingsTab::Llm;
+                                                this.model_dropdown_open = false;
                                                 w.focus(&this.root_focus, cx);
                                                 cx.notify();
                                             }))
@@ -3107,6 +3191,44 @@ impl Render for CleanApp {
                                     .gap(px(16.0))
                                     .p(px(20.0))
                                     .child(settings_body),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_end()
+                                    .gap(px(10.0))
+                                    .px(px(20.0))
+                                    .py(px(14.0))
+                                    .border_t_1()
+                                    .border_color(stroke(36))
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w(px(0.0))
+                                            .text_xs()
+                                            .text_color(if self.settings_save_note.starts_with("保存失败") {
+                                                rgb(DANGER)
+                                            } else if self.settings_save_note == "已保存" {
+                                                rgb(JADE)
+                                            } else {
+                                                rgb(TEXT_FAINT)
+                                            })
+                                            .child(if self.settings_save_note.is_empty() {
+                                                "修改后点击保存；关闭时也会自动保存。".to_string()
+                                            } else {
+                                                self.settings_save_note.clone()
+                                            }),
+                                    )
+                                    .child(gold_button(
+                                        "btn-save-settings",
+                                        "保存设置",
+                                        false,
+                                        cx.listener(|this, _ev: &gpui::ClickEvent, w, cx| {
+                                            w.focus(&this.root_focus, cx);
+                                            this.save_settings(cx);
+                                        }),
+                                    )),
                             ),
                     ),
             );
@@ -3403,6 +3525,7 @@ fn visual_capture_main() {
                     app.llm_model_id = "gpt-4o-mini".into();
                     app.llm_models = vec!["gpt-4o-mini".into(), "gpt-4o".into()];
                     app.llm_models_note = "已获取 2 个模型，点击选择".into();
+                    app.model_dropdown_open = true;
                     cx.notify();
                 })
                 .unwrap();
@@ -4334,6 +4457,9 @@ mod ui_tests {
             a.llm_format,
             llm::LlmFormat::AnthropicMessages
         )));
+        click(cx, "btn-save-settings");
+        assert_eq!(read(cx, &view, |a| a.settings_save_note.clone()), "已保存");
+        assert!(read(cx, &view, |a| a.status.contains("设置已保存")));
 
         // 扫描设置：输入后缀、清空。
         click(cx, "tab-scan");
@@ -4802,12 +4928,17 @@ mod ui_tests {
         wait_for(cx, &view, &|a| !a.llm_fetching_models && a.llm_models.len() == 2);
         assert_eq!(read(cx, &view, |a| a.llm_model_id.clone()), "mock-model-1");
         assert!(read(cx, &view, |a| a.llm_models_note.contains("已获取 2 个模型")));
+        assert!(!read(cx, &view, |a| a.model_dropdown_open));
+        click(cx, "model-select");
+        assert!(read(cx, &view, |a| a.model_dropdown_open));
         click(cx, "model-1");
         assert!(
             read(cx, &view, |a| a.focused_field.is_none()),
             "点击模型列表项后应释放输入焦点"
         );
+        assert!(!read(cx, &view, |a| a.model_dropdown_open));
         assert_eq!(read(cx, &view, |a| a.llm_model_id.clone()), "mock-model-2");
+        click(cx, "model-select");
         click(cx, "model-0");
         assert_eq!(read(cx, &view, |a| a.llm_model_id.clone()), "mock-model-1");
         {
@@ -5360,6 +5491,13 @@ mod ui_tests {
         click(cx, "btn-fmt-anthropic");
         click(cx, "tab-scan");
         type_text(cx, "file-ext-input", "log,tmp");
+        click(cx, "btn-save-settings");
+        let saved = config::load_from(&cfg_path);
+        assert_eq!(saved.llm_base_url, "https://api.example.com/v1");
+        assert_eq!(saved.llm_api_key, "sk-test");
+        assert_eq!(saved.llm_format, llm::LlmFormat::AnthropicMessages);
+        assert_eq!(saved.file_ext_text, "log,tmp");
+        assert!(read(cx, &view, |a| a.settings_save_note == "已保存"));
         click(cx, "btn-settings-close");
         type_text(cx, "dir-input", "/tmp");
         click(cx, "scope-plus");
