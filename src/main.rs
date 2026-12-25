@@ -308,10 +308,16 @@ impl CleanApp {
             }
             cur.clear();
         };
-        for ch in text.chars() {
+        let mut chars = text.chars().peekable();
+        while let Some(ch) = chars.next() {
             if let Some(q) = quote {
                 if ch == q {
-                    quote = None;
+                    if chars.peek() == Some(&q) {
+                        chars.next();
+                        cur.push(q);
+                    } else {
+                        quote = None;
+                    }
                 } else {
                     cur.push(ch);
                 }
@@ -334,8 +340,8 @@ impl CleanApp {
             .iter()
             .map(|p| {
                 let s = p.display().to_string();
-                if s.contains([',', ';', '\n', '\r']) {
-                    format!("\"{s}\"")
+                if s.contains([',', ';', '\n', '\r', '"', '\'']) {
+                    format!("\"{}\"", s.replace('"', "\"\""))
                 } else {
                     s
                 }
@@ -3771,6 +3777,13 @@ mod tests {
         assert_eq!(
             CleanApp::parse_custom_dirs(&formatted),
             vec![PB::from("/tmp/a,b"), PB::from("/tmp/c")]
+        );
+        let tricky = PB::from("/tmp/a,\"b\"'c");
+        let formatted = CleanApp::format_custom_dirs(&[tricky.clone(), PB::from("/tmp/plain")]);
+        assert_eq!(
+            CleanApp::parse_custom_dirs(&formatted),
+            vec![tricky, PB::from("/tmp/plain")],
+            "含逗号、双引号与单引号的路径应可往返解析"
         );
         if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
             let dirs = CleanApp::parse_custom_dirs("~/Downloads, ~");
