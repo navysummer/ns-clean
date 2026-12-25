@@ -12,10 +12,8 @@ Rust + GPUI 的谨慎清理工具，支持 **macOS / Windows / Linux** 三平台
 - 树默认折叠，只显示根目录，逐层展开。勾选父级 = 选中其全部后代候选文件（三态显示）。
 - 执行只删已勾选的末级候选文件；目录仅在删除后确为空（`remove_dir` 前复核为空）时才删。
   含保留项的目录不会被删，扫描根目录本身永不删除。绝不用 `remove_dir_all`。
-- 不跟随符号链接 / junction / reparse point；受保护同级目录（IndexedDB、聊天库、钥匙串、邮件、
-  编辑器 User、凭据目录、用户内容目录等）直接排除。自选目录/显式根也会剪枝受保护目录；
-  受保护根及其子目录、主目录、系统目录、应用数据总目录等危险根会被拒绝作为扫描根
-  （浏览器/应用配置目录下仅放行明确缓存子目录）。
+- 不跟随符号链接 / junction / reparse point；主目录、系统目录、应用数据总目录等危险根会被拒绝作为扫描根。
+- 受保护目录不再强制排除：明确选择 Documents、Keychains、浏览器配置等目录时，会按自选目录规则扫描其普通文件，请自行核对风险。
 - 每批写清单到 `$TMPDIR/ns-clean-batches/*.manifest.txt`，保留逐项状态供复扫核对。
 
 ## 快速扫描算法
@@ -26,7 +24,7 @@ Rust + GPUI 的谨慎清理工具，支持 **macOS / Windows / Linux** 三平台
   子目录重新入队，普通文件就地分类；目录越多并行度越高，无重复枚举。
 - **元数据最小化**：子项类型用 `DirEntry::file_type()`（Unix 来自 readdir d_type，无 syscall）；
   只有候选文件才做一次 `metadata()` 取大小/mtime。不再整目录排序、不再每项两次 stat。
-- **热路径少分配**：受保护判定用路径组件的字节后缀匹配；分类只在需要时读文件名。
+- **热路径少分配**：分类判断直接读文件名与后缀，不构造多余字符串；仅候选文件读取元数据。
 - **线程本地合并**：每线程累积自己的结果，结束按根统一去重（重叠根同文件只留一条）。
 - **预算如实报告**：全局原子计数封顶 max_entries；超限写入 errors「未完整枚举」，不冒充全量。
 
@@ -49,7 +47,7 @@ Rust + GPUI 的谨慎清理工具，支持 **macOS / Windows / Linux** 三平台
 
 ```bash
 cargo run --release   # 开发运行
-cargo test            # 49 个测试：纯逻辑 + 并行扫描 + 执行器真实文件系统回归 + GPUI 真实事件交互测试
+cargo test            # 48 个测试：纯逻辑 + 并行扫描 + 执行器真实文件系统回归 + GPUI 真实事件交互测试
 cargo clippy --all-targets  # 零警告
 cargo build --release # 产物 target/release/ns-clean
 ```
@@ -108,7 +106,7 @@ cargo run --features visual-test -- --visual-capture
    支持 `~` 展开与带引号的路径）。
    输入框支持左右/Home/End、退格/Delete、Cmd/Ctrl+左右跳到行首/行尾、Cmd/Ctrl+退格/Delete 删除到行首/行尾、
    Cmd/Ctrl+V 粘贴（目录/后缀输入框多行会转成逗号分隔）；Esc 在无浮层时让输入框失焦。
-   目录选择与复扫前都会校验：不存在/非目录/符号链接/受保护目录/范围过大都会拒绝并提示。
+   目录选择与复扫前都会校验：不存在/非目录/符号链接/范围过大都会拒绝并提示。
 2. 根目录逐层展开核对；点整行可展开目录或勾选文件，工具栏支持「展开全部 / 折叠全部 / 全选 / 清空」，
    根级行提供「全选此根 / 取消全选」；看每行类别/规则/日期与「含保留 N 项」徽标。
 3. 勾选要清理的项，点「清理所选」→ 确认清单（分类汇总、完整可滚动清单、AI 安全复核）→ 执行。
@@ -127,7 +125,7 @@ cargo run --features visual-test -- --visual-capture
 
 ```
 src/main.rs      GPUI 界面（清痕，古风金玉；窗口控制按平台 cfg；含 UI 交互测试）
-src/scan.rs      规则根（按平台）+ 并行扫描 + 分类/红线排除 + 受保护根/危险根校验 + 后缀过滤
+src/scan.rs      规则根（按平台）+ 并行扫描 + 分类 + 危险根校验 + 后缀过滤
 src/tree.rs      仅候选文件的树构建、三态勾选、父选子全选、展开状态保留
 src/executor.rs  只删末级文件 + 条件删空目录 + 平台回收站（macOS 批量 JXA）+ 批次清单
 src/llm.rs       大模型接口格式适配（OpenAI Chat / Responses / Anthropic Messages）与测试

@@ -1,4 +1,4 @@
-//! 扫描逻辑：把 computer-repair-skill 的「只读盘点 + 显式作用域 + 红线排除」
+//! 扫描逻辑：把 computer-repair-skill 的「只读盘点 + 显式作用域 + 危险根校验」
 //! 落成可执行的分类规则，只枚举、不删除、不跟随符号链接。
 //!
 //! 快速扫描算法（多线程工作队列遍历）：
@@ -8,8 +8,7 @@
 //! - 元数据最小化：子项类型用 `DirEntry::file_type()` 判断（Unix 下无 syscall，
 //!   来自 readdir 的 d_type）；仅当子项是普通文件且通过分类后，才做一次
 //!   `metadata()` 取大小与 mtime，避免「每项两次 stat + 排序整目录」。
-//! - 热路径零分配优化：受保护检查用路径后缀的组件级匹配替代整串 to_lowercase；
-//!   分类判断直接读 file_name 的 OsStr 字节（Unix），不构造小写 String。
+//! - 热路径零分配优化：分类判断直接读 file_name 的 OsStr 字节（Unix），不构造小写 String。
 //! - 线程本地结果：每线程累积自己的 Vec/BTreeMap，结束后一次性合并，
 //!   热路径无锁竞争；合并阶段统一去重（根重叠时同文件只保留一条）。
 //! - 预算：全局原子计数器控制 max_entries；超限后线程停止取新任务，
@@ -73,7 +72,7 @@ pub struct ScanRoot {
     pub category: Category,
     pub label: String,
     pub rule: String,
-    /// true = 用户自选目录：其下全部普通文件都是候选（受保护红线仍排除）
+    /// true = 用户自选目录：其下全部普通文件都是候选
     pub is_user_selected: bool,
 }
 
@@ -157,7 +156,7 @@ fn local_app_data() -> PathBuf {
 }
 
 /// 依据 cleanup-protocol / macos-application-cleanup / disk-space-recovery
-/// 与 safety-policy 红线给出的可再生成作用域。路径一律用字面绝对路径展开，
+/// 给出的可再生成作用域。路径一律用字面绝对路径展开，
 /// 不存在（或无权限）的根在扫描时跳过并记入报告。
 pub fn default_roots() -> Vec<ScanRoot> {
     let h = home();
@@ -304,288 +303,6 @@ pub fn is_link_like(md: &fs::Metadata) -> bool {
     md.file_type().is_symlink() || md.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
 
-/// 受保护对象（safety-policy）：凭据、钥匙串、浏览器登录数据、聊天库、
-/// 邮件/照片、编辑器 User 配置、同步根等。
-/// 判定方式：把候选路径相对 HOME 的部分取出来，与受保护相对目录做「后缀相等或
-/// 后缀 + 分隔符」匹配——只比对已存在的 components，不分配字符串、不用小写化。
-/// HOME 本身取不到时返回 false（不拦截；扫描根由规则显式给出）。
-/// 跨平台受保护后缀（相对 HOME 的目录路径）：凭据、密钥、用户内容目录、同步根。
-const PROTECTED_SUFFIXES: &[&[&str]] = &[
-    &[".ssh"],
-    &[".gnupg"],
-    &[".aws"],
-    &[".kube"],
-    &[".docker", "config"],
-    &["Documents"],
-    &["Desktop"],
-    &["Movies"],
-    &["Music"],
-    &["Pictures"],
-    &["Videos"],
-    &["Contacts"],
-    &["Favorites"],
-    &["Links"],
-    &["Saved Games"],
-    &["Searches"],
-    &["OneDrive"],
-    &["Dropbox"],
-];
-
-/// 平台专属受保护后缀。
-#[cfg(target_os = "macos")]
-const PROTECTED_SUFFIXES_PLATFORM: &[&[&str]] = &[
-    &["Library", "Keychains"],
-    &["Library", "Messages"],
-    &["Library", "Mail"],
-    &["Library", "Photos"],
-    &["Library", "Accounts"],
-    &["Library", "Cookies"],
-    &["Library", "Safari"],
-    &["Library", "MobileSync"],
-    &["Library", "Preferences"],
-    &["Library", "Group Containers"],
-    &["Library", "Mobile Documents"],
-    &["Library", "CloudStorage"],
-    &["Library", "Application Support", "Code", "User"],
-    &["Library", "Application Support", "Cursor", "User"],
-    &["Library", "Application Support", "Zed", "User"],
-    &["Library", "Application Support", "1Password"],
-    &["Library", "Application Support", "Bitwarden"],
-    &["Library", "Application Support", "Dashlane"],
-    &["Library", "Application Support", "com.apple.TCC"],
-    &["Library", "Application Support", "Google"],
-    &["Library", "Application Support", "Google", "Chrome"],
-    &["Library", "Application Support", "BraveSoftware"],
-    &["Library", "Application Support", "Microsoft Edge"],
-    &["Library", "Application Support", "Firefox"],
-    &["Library", "Application Support", "Chromium"],
-    &["Library", "Application Support", "Arc"],
-    &["Library", "Application Support", "Vivaldi"],
-    &["Library", "Application Support", "Opera"],
-    &["Library", "Application Support", "Slack"],
-    &["Library", "Application Support", "discord"],
-    &["Library", "Application Support", "Telegram Desktop"],
-    &["Library", "Application Support", "AddressBook"],
-    &["Library", "Developer", "CoreSimulator", "Devices"],
-    &["Library", "Developer", "Xcode", "UserData"],
-    &["Library", "Containers", "com.tencent.xinWeChat"],
-    &["Library", "Containers", "com.tencent.qq"],
-];
-
-#[cfg(target_os = "windows")]
-const PROTECTED_SUFFIXES_PLATFORM: &[&[&str]] = &[
-    &["AppData", "Roaming", "Microsoft", "Credentials"],
-    &["AppData", "Roaming", "Microsoft", "Crypto"],
-    &["AppData", "Roaming", "Microsoft", "SystemCertificates"],
-    &["AppData", "Roaming", "Microsoft", "Vault"],
-    &["AppData", "Roaming", "Microsoft", "Protect"],
-    &["AppData", "Roaming", "Microsoft", "Windows", "Recent"],
-    &["AppData", "Local", "Microsoft", "Credentials"],
-    &["AppData", "Local", "Microsoft", "Vault"],
-    &["AppData", "Roaming", "Mozilla", "Firefox"],
-    &["AppData", "Local", "Google"],
-    &["AppData", "Local", "Google", "Chrome", "User Data"],
-    &["AppData", "Local", "BraveSoftware"],
-    &["AppData", "Local", "Microsoft", "Edge"],
-    &["AppData", "Local", "Microsoft", "Edge", "User Data"],
-    &["AppData", "Local", "Chromium"],
-    &["AppData", "Local", "Chromium", "User Data"],
-    &["AppData", "Roaming", "Slack"],
-    &["AppData", "Roaming", "discord"],
-    &["AppData", "Roaming", "Telegram Desktop"],
-];
-
-#[cfg(target_os = "linux")]
-const PROTECTED_SUFFIXES_PLATFORM: &[&[&str]] = &[
-    &[".config", "google-chrome"],
-    &[".config", "chromium"],
-    &[".config", "microsoft-edge"],
-    &[".config", "BraveSoftware"],
-    &[".config", "opera"],
-    &[".config", "vivaldi"],
-    &[".mozilla"],
-    &[".config", "slack"],
-    &[".config", "discord"],
-    &[".config", "teams"],
-    &[".local", "share", "keyrings"],
-];
-
-/// 受保护目录中允许放行缓存子目录的浏览器/应用配置目录。
-/// 仅当最近的受保护祖先是这些目录之一，且路径本身含明确缓存组件时才放行；
-/// 钥匙串、邮件、信息、照片、云盘、编辑器 User 配置等一律不放行。
-#[cfg(target_os = "macos")]
-const CACHE_ALLOWED_SUFFIXES: &[&[&str]] = &[
-    &["Library", "Application Support", "Google", "Chrome"],
-    &["Library", "Application Support", "BraveSoftware"],
-    &["Library", "Application Support", "Microsoft Edge"],
-    &["Library", "Application Support", "Firefox"],
-    &["Library", "Application Support", "Chromium"],
-    &["Library", "Application Support", "Arc"],
-    &["Library", "Application Support", "Vivaldi"],
-    &["Library", "Application Support", "Opera"],
-    &["Library", "Application Support", "Slack"],
-    &["Library", "Application Support", "discord"],
-    &["Library", "Application Support", "Telegram Desktop"],
-    &["Library", "Containers", "com.tencent.xinWeChat"],
-    &["Library", "Containers", "com.tencent.qq"],
-];
-
-#[cfg(target_os = "windows")]
-const CACHE_ALLOWED_SUFFIXES: &[&[&str]] = &[
-    &["AppData", "Local", "Google", "Chrome", "User Data"],
-    &["AppData", "Local", "BraveSoftware"],
-    &["AppData", "Local", "Microsoft", "Edge", "User Data"],
-    &["AppData", "Local", "Chromium", "User Data"],
-    &["AppData", "Roaming", "Slack"],
-    &["AppData", "Roaming", "discord"],
-    &["AppData", "Roaming", "Telegram Desktop"],
-    &["AppData", "Roaming", "Mozilla", "Firefox"],
-];
-
-#[cfg(target_os = "linux")]
-const CACHE_ALLOWED_SUFFIXES: &[&[&str]] = &[
-    &[".config", "google-chrome"],
-    &[".config", "chromium"],
-    &[".config", "microsoft-edge"],
-    &[".config", "BraveSoftware"],
-    &[".config", "opera"],
-    &[".config", "vivaldi"],
-    &[".mozilla"],
-    &[".config", "slack"],
-    &[".config", "discord"],
-    &[".config", "teams"],
-];
-
-#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-const CACHE_ALLOWED_SUFFIXES: &[&[&str]] = &[];
-
-fn path_ends_with_suffix(path: &Path, suffix: &[&str]) -> bool {
-    let comps: Vec<String> = path
-        .components()
-        .filter_map(|c| match c {
-            std::path::Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
-            _ => None,
-        })
-        .collect();
-    if comps.len() < suffix.len() {
-        return false;
-    }
-    let start = comps.len() - suffix.len();
-    suffix
-        .iter()
-        .zip(&comps[start..])
-        .all(|(a, b)| a.eq_ignore_ascii_case(b))
-}
-
-fn is_cache_allowed_ancestor(path: &Path) -> bool {
-    CACHE_ALLOWED_SUFFIXES
-        .iter()
-        .any(|suffix| path_ends_with_suffix(path, suffix))
-}
-
-fn is_protected(path: &Path) -> bool {
-    // 以字节比较组件与受保护后缀，避免每个文件都分配组件 Vec
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStrExt;
-        let comps: Vec<&[u8]> = path
-            .components()
-            .filter_map(|c| match c {
-                std::path::Component::Normal(s) => Some(s.as_bytes()),
-                _ => None,
-            })
-            .collect();
-        PROTECTED_SUFFIXES
-            .iter()
-            .chain(PROTECTED_SUFFIXES_PLATFORM)
-            .any(|suffix| {
-                if comps.len() < suffix.len() {
-                    return false;
-                }
-                let start = comps.len() - suffix.len();
-                suffix
-                    .iter()
-                    .zip(&comps[start..])
-                    .all(|(a, b)| a.as_bytes().eq_ignore_ascii_case(b))
-            })
-    }
-    #[cfg(not(unix))]
-    {
-        let comps: Vec<String> = path
-            .components()
-            .filter_map(|c| match c {
-                std::path::Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
-                _ => None,
-            })
-            .collect();
-        PROTECTED_SUFFIXES
-            .iter()
-            .chain(PROTECTED_SUFFIXES_PLATFORM)
-            .any(|suffix| {
-                if comps.len() < suffix.len() {
-                    return false;
-                }
-                let start = comps.len() - suffix.len();
-                suffix
-                    .iter()
-                    .zip(&comps[start..])
-                    .all(|(a, b)| a.eq_ignore_ascii_case(b.as_str()))
-            })
-    }
-}
-
-fn is_user_content_path(path: &Path) -> bool {
-    const USER_CONTENT: &[&str] = &[
-        "documents",
-        "desktop",
-        "movies",
-        "music",
-        "pictures",
-        "videos",
-        "contacts",
-        "favorites",
-        "links",
-        "saved games",
-        "searches",
-        "onedrive",
-        "dropbox",
-    ];
-    path.components().any(|c| match c {
-        std::path::Component::Normal(s) => {
-            let s = s.to_string_lossy().to_lowercase();
-            USER_CONTENT.contains(&s.as_str())
-        }
-        _ => false,
-    })
-}
-
-fn is_cache_component(path: &Path) -> bool {
-    const CACHE_NAMES: &[&str] = &[
-        "cache",
-        "caches",
-        "code cache",
-        "gpucache",
-        "dawncache",
-        "dawngraphitecache",
-        "dawnwebgpucache",
-        "cachestorage",
-        "cache2",
-        "startupcache",
-        "shader-cache",
-        "thumbnails",
-        "jumplistcache",
-        "offlinecache",
-        "cacheddata",
-    ];
-    path.components().any(|c| match c {
-        std::path::Component::Normal(s) => {
-            let s = s.to_string_lossy().to_lowercase();
-            CACHE_NAMES.contains(&s.as_str())
-        }
-        _ => false,
-    })
-}
-
 fn path_eq_ci(a: &Path, b: &Path) -> bool {
     let mut ac = a.components();
     let mut bc = b.components();
@@ -618,42 +335,6 @@ fn path_starts_with_ci(path: &Path, base: &Path) -> bool {
         }
     }
     true
-}
-
-/// 自选扫描根是否落在受保护范围内：
-/// - 根自身命中受保护后缀 → 拒绝；
-/// - 根位于受保护目录内部 → 拒绝（用户内容目录一律拒绝；浏览器/应用配置目录下仅放行明确的缓存子目录）。
-///
-/// 先规范化路径，避免 `..` 或大小写差异绕过红线。
-pub fn is_protected_root(path: &Path) -> bool {
-    let p = norm_path(path);
-    if p.components()
-        .any(|c| matches!(c, std::path::Component::ParentDir))
-    {
-        return true;
-    }
-    if is_protected(&p) {
-        return true;
-    }
-    let mut nearest_protected: Option<&Path> = None;
-    let mut cur = p.parent();
-    while let Some(parent) = cur {
-        if is_protected(parent) {
-            nearest_protected = Some(parent);
-            break;
-        }
-        cur = parent.parent();
-    }
-    let Some(ancestor) = nearest_protected else {
-        return false;
-    };
-    if is_user_content_path(&p) {
-        return true;
-    }
-    if !is_cache_component(&p) {
-        return true;
-    }
-    !is_cache_allowed_ancestor(ancestor)
 }
 
 fn norm_path(path: &Path) -> PathBuf {
@@ -856,7 +537,7 @@ fn classify_file(path: &Path, root: &ScanRoot, root_is_downloads: bool) -> Optio
         Category::UserTemp => Some(Category::UserTemp),
         Category::Trash => Some(Category::Trash),
         Category::BrowserCache => {
-            // IndexedDB / Local Storage / Login Data / Cookies 同级受保护，绝不入选
+            // 浏览器缓存根内仍排除 IndexedDB / Local Storage / Cookies 等非缓存数据
             if name.contains("indexeddb") || name.contains("local storage") || name == "cookies"
                 || name == "login data" || name == "bookmarks" || name == "preferences" {
                 None
@@ -1038,12 +719,6 @@ fn worker_loop(
                         continue;
                     }
                 }
-                // 受保护目录无论默认根还是自选根都直接剪枝，绝不进入。
-                if is_protected(&path) {
-                    local.excluded_kept += 1;
-                    *local.kept_map.entry(task.dir.clone()).or_insert(0) += 1;
-                    continue;
-                }
                 // 更具体的子根会单独作为种子扫描，父根不再重复进入其子树。
                 if child_roots.contains(&path) {
                     continue;
@@ -1053,11 +728,6 @@ fn worker_loop(
                     root_idx: task.root_idx,
                 });
             } else if ft.is_file() {
-                if is_protected(&path) {
-                    local.excluded_kept += 1;
-                    *local.kept_map.entry(task.dir.clone()).or_insert(0) += 1;
-                    continue;
-                }
                 match classify_file(&path, root, is_downloads) {
                     Some(cat) if matches_ext_filter(&path, &ext_filter) => {
                         // 仅候选文件做一次 metadata（大小 + mtime）
@@ -1078,6 +748,7 @@ fn worker_loop(
                     }
                     _ => {
                         // 非候选或未命中后缀过滤：不进树，但父目录标记含保留项 → 删后非空、不可删目录
+                        local.excluded_kept += 1;
                         *local.kept_map.entry(task.dir.clone()).or_insert(0) += 1;
                     }
                 }
@@ -1106,10 +777,6 @@ pub fn scan_with_options(roots: &[ScanRoot], max_entries: usize, options: &ScanO
         let path = &root.path;
         // 去掉末尾分隔符后再 lstat，避免 `link/` 被系统解析为目录而绕过符号链接检查。
         let check: PathBuf = path.components().collect();
-        if root.is_user_selected && is_protected_root(&check) {
-            out.errors.push(format!("跳过受保护目录：{}", path.display()));
-            continue;
-        }
         if root.is_user_selected && is_dangerous_root(&check) {
             out.errors.push(format!("跳过范围过大的目录：{}", path.display()));
             continue;

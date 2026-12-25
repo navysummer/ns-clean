@@ -527,7 +527,7 @@ impl CleanApp {
         }
     }
 
-    /// 校验自选目录：存在、是目录、非符号链接、非受保护目录、非范围过大的目录。
+    /// 校验自选目录：存在、是目录、非符号链接、非范围过大的目录。
     fn validate_dirs(&mut self) -> bool {
         let dirs = Self::parse_custom_dirs(&self.custom_dir_text);
         let mut errors: Vec<String> = Vec::new();
@@ -541,9 +541,7 @@ impl CleanApp {
                 }
                 Ok(md) if !md.is_dir() => errors.push(format!("不是目录：{}", pb.display())),
                 Ok(_) => {
-                    if scan::is_protected_root(&check) {
-                        errors.push(format!("受保护目录，不在清理范围：{}", pb.display()));
-                    } else if scan::is_dangerous_root(&check) {
+                    if scan::is_dangerous_root(&check) {
                         errors.push(format!("范围过大，请选择更具体的子目录：{}", pb.display()));
                     }
                 }
@@ -824,7 +822,7 @@ impl CleanApp {
             path: pb,
             category: scan::Category::CustomDir,
             label: "自选目录".into(),
-            rule: "用户自选目录 · 全部普通文件（红线目录仍跳过）".into(),
+            rule: "用户自选目录 · 全部普通文件".into(),
             is_user_selected: true,
         };
         let roots_spec: Vec<scan::ScanRoot> = if has_custom && self.scope_only {
@@ -1644,7 +1642,7 @@ fn settings_scan_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp
             div()
                 .text_xs()
                 .text_color(rgb(TEXT_FAINT))
-                .child("提示：过滤只影响「哪些文件成为候选」，不会绕过受保护目录与安全红线。"),
+                .child("提示：过滤只影响「哪些文件成为候选」，不会绕过符号链接与范围过大目录校验。"),
         )
 }
 
@@ -2526,7 +2524,7 @@ impl Render for CleanApp {
                         div()
                             .text_xs()
                             .text_color(rgb(TEXT_FAINT))
-                            .child("小贴示：可直接粘贴路径（多行会转成逗号分隔）；受保护目录与范围过大的目录会被拒绝。"),
+                            .child("小贴示：可直接粘贴路径（多行会转成逗号分隔）；符号链接与范围过大的目录会被拒绝。"),
                     ),
             )
             .child(div().h(px(1.0)).bg(rgb(BG2)))
@@ -3014,9 +3012,9 @@ impl Render for CleanApp {
                                         "执行仅删除已勾选的末级候选文件。目录仅在 remove_dir 前复核确为空时才删；含保留项的目录（如只删 a、保留 b）绝不删空其父目录 p，也绝不递归删目录；扫描根目录本身永不删除。",
                                         "执行前逐项复核存在性、非符号链接、仍在批准扫描根内且大小未变；被占用或已变化的项跳过并报告，不强制关闭应用。平台优先移入系统回收站/废纸篓（macOS 使用系统回收站接口，Windows 回收站，Linux ~/.local/share/Trash），失败回退直接删除并记入清单。",
                                     ]))
-                                    .child(about_section("安全红线", &[
-                                        "不跟随符号链接、junction 与其他 reparse point；受保护同级对象直接排除，包括钥匙串/凭据（macOS Keychains、Windows AppData\\Microsoft\\Credentials 等）、邮件与信息、照片库、浏览器登录数据 / Cookies / IndexedDB / Local Storage、Preferences、云盘与同步根、编辑器 User 配置、聊天数据库、凭据目录（.ssh / .gnupg / .aws / .kube 等）及用户内容目录 Documents / Desktop / Movies / Music / Pictures / Videos。",
-                                        "自选目录中命中上述受保护后缀的子项仍会排除；主目录、系统目录、应用数据总目录等范围过大的路径会被拒绝作为扫描根。",
+                                    .child(about_section("安全边界", &[
+                                        "不跟随符号链接、junction 与其他 reparse point；主目录、系统目录、应用数据总目录等范围过大的路径会被拒绝作为扫描根。",
+                                        "受保护目录不再强制排除：若你明确选择 Documents、Keychains、浏览器配置等目录，会按自选目录规则扫描其普通文件，请自行核对风险。",
                                     ]))
                                     .child(about_section("批次清单与复扫验证", &[
                                         "每批写入 $TMPDIR/ns-clean-batches/<batch>.manifest.txt，记录路径、大小、类别、状态与回滚说明；执行后可用「复扫」以相同范围核对，失败或跳过项会保留供逐项处理。",
@@ -3550,7 +3548,7 @@ fn visual_capture_main() {
                 path: base.clone(),
                 category: scan::Category::CustomDir,
                 label: "自选目录".into(),
-                rule: "用户自选目录 · 全部普通文件（红线目录仍跳过）".into(),
+                rule: "用户自选目录 · 全部普通文件".into(),
                 is_user_selected: true,
             }];
             let result = scan::scan(&roots, 200_000);
@@ -3987,7 +3985,7 @@ mod tests {
     }
 
     #[test]
-    fn custom_dir_prunes_protected_dirs_and_files() {
+    fn custom_dir_includes_protected_dirs_and_files() {
         let base = std::env::temp_dir().join(format!("ns-clean-protect-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("Documents")).unwrap();
@@ -4014,19 +4012,15 @@ mod tests {
         assert!(names.contains(&"ok.txt".to_string()), "普通文件应入选: {names:?}");
         assert!(names.contains(&"keep.bin".to_string()), "自选目录普通文件应入选: {names:?}");
         assert!(names.contains(&"a.log".to_string()), "子目录普通文件应入选: {names:?}");
-        assert!(!names.contains(&"secret.txt".to_string()), "受保护目录内文件不得入选: {names:?}");
-        assert!(!names.contains(&"id_rsa".to_string()), "凭据目录内文件不得入选: {names:?}");
-        assert!(r.excluded_kept >= 2);
-        assert_eq!(
-            r.kept_map.get(&base).copied().unwrap_or(0),
-            2,
-            "受保护目录应计入父目录保留项"
-        );
+        assert!(names.contains(&"secret.txt".to_string()), "受保护目录不再强制排除: {names:?}");
+        assert!(names.contains(&"id_rsa".to_string()), "凭据目录不再强制排除: {names:?}");
+        assert_eq!(r.excluded_kept, 0);
+        assert_eq!(r.kept_map.get(&base).copied().unwrap_or(0), 0);
         let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
-    fn protected_root_is_refused() {
+    fn protected_root_is_allowed() {
         let base = std::env::temp_dir().join(format!("ns-clean-protect-root-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("Documents")).unwrap();
@@ -4039,8 +4033,9 @@ mod tests {
             is_user_selected: true,
         }];
         let r = scan::scan(&roots, 200_000);
-        assert!(r.candidates.is_empty());
-        assert!(r.errors.iter().any(|e| e.contains("受保护目录")), "errors: {:?}", r.errors);
+        assert_eq!(r.candidates.len(), 1);
+        assert!(r.candidates[0].path.ends_with("secret.txt"));
+        assert!(r.errors.is_empty(), "errors: {:?}", r.errors);
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -4124,7 +4119,7 @@ mod tests {
     }
 
     #[test]
-    fn executor_rejects_dotdot_escape_and_protected_targets() {
+    fn executor_rejects_dotdot_escape_and_allows_protected_targets() {
         let base = std::env::temp_dir().join(format!("ns-clean-escape-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let root = base.join("root");
@@ -4149,8 +4144,8 @@ mod tests {
             std::slice::from_ref(&root),
             &std::collections::HashSet::new(),
         );
-        assert!(docs.join("secret.txt").exists(), "受保护路径即使位于扫描根内也不得删除");
-        assert!(report.items[0].status.contains("受保护"));
+        assert!(!docs.join("secret.txt").exists(), "受保护目录不再被强制排除，执行器应正常处理");
+        assert!(report.items[0].status.starts_with("已处理"));
 
         let sub = root.join("sub");
         let other = root.join("other");
@@ -4555,16 +4550,21 @@ mod ui_tests {
         assert!(read(cx, &view, |a| a.status.contains("目录不存在")));
         assert!(read(cx, &view, |a| matches!(a.phase, Phase::Idle)));
 
-        // 受保护目录：拒绝扫描。
-        let home = std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(PathBuf::from)
-            .unwrap_or_default();
+        // 受保护目录：允许扫描（不再强制排除）。
+        let protected_base = fixture("protected-root");
+        let protected_dir = protected_base.join("Documents");
+        std::fs::create_dir_all(&protected_dir).unwrap();
+        std::fs::write(protected_dir.join("secret.txt"), b"secret").unwrap();
         click(cx, "btn-clear-dir");
-        type_text(cx, "dir-input", &home.join("Documents").display().to_string());
+        type_text(cx, "dir-input", &protected_dir.display().to_string());
         click(cx, "btn-scan");
-        assert!(read(cx, &view, |a| a.dir_error));
-        assert!(read(cx, &view, |a| a.status.contains("受保护目录")));
+        cx.run_until_parked();
+        draw(cx);
+        assert!(!read(cx, &view, |a| a.dir_error));
+        assert!(read(cx, &view, |a| matches!(a.phase, Phase::Ready)));
+        assert_eq!(read(cx, &view, |a| a.candidates.len()), 1);
+        assert!(read(cx, &view, |a| a.candidates[0].path.ends_with("secret.txt")));
+        let _ = std::fs::remove_dir_all(&protected_base);
 
         // 有效目录：扫描。
         click(cx, "btn-clear-dir");
@@ -5539,116 +5539,6 @@ mod ui_tests {
 #[cfg(test)]
 mod safety_tests {
     use super::*;
-    use std::path::Path;
-
-    #[test]
-    fn protected_root_ancestor_and_cache_exceptions() {
-        // 跨平台通用：大小写差异与 `..` 都不能绕过受保护目录判定。
-        assert!(scan::is_protected_root(Path::new("/tmp/documents")));
-        assert!(scan::is_protected_root(Path::new("/tmp/DOCUMENTS/sub")));
-        assert!(scan::is_protected_root(Path::new("/tmp/a/../Documents")));
-        #[cfg(target_os = "macos")]
-        {
-            assert!(scan::is_protected_root(Path::new(
-                "/Users/x/Library/Application Support/Google/Chrome/Default"
-            )));
-            assert!(!scan::is_protected_root(Path::new(
-                "/Users/x/Library/Application Support/Google/Chrome/Default/Cache"
-            )));
-            assert!(!scan::is_protected_root(Path::new(
-                "/Users/x/Library/Application Support/Google/Chrome/Default/Code Cache"
-            )));
-            assert!(!scan::is_protected_root(Path::new(
-                "/Users/x/Library/Application Support/Google/Chrome/Default/Service Worker/CacheStorage"
-            )));
-            assert!(scan::is_protected_root(Path::new(
-                "/Users/x/Library/Application Support/Google/Chrome/Default/IndexedDB"
-            )));
-            assert!(scan::is_protected_root(Path::new("/Users/x/Documents/sub")));
-            assert!(scan::is_protected_root(Path::new("/Users/x/Documents/Cache")));
-            assert!(!scan::is_protected_root(Path::new(
-                "/Users/x/Library/Containers/com.docker.docker/Data/vms"
-            )));
-            assert!(!scan::is_protected_root(Path::new(
-                "/Users/x/Library/Containers/com.tencent.xinWeChat/Data/Library/Caches"
-            )));
-            assert!(scan::is_protected_root(Path::new(
-                "/Users/x/Library/Containers/com.tencent.xinWeChat/Data/Library/Application Support"
-            )));
-            assert!(!scan::is_protected_root(Path::new("/Users/x/Library/Caches")));
-            assert!(!scan::is_protected_root(Path::new(
-                "/Users/x/Library/Caches/Firefox/Profiles/abc"
-            )));
-            assert!(scan::is_protected_root(Path::new(
-                "/Users/x/Library/Application Support/Firefox/Profiles/abc"
-            )));
-            assert!(!scan::is_protected_root(Path::new(
-                "/Users/x/Library/Application Support/Firefox/Profiles/abc/cache2"
-            )));
-            assert!(scan::is_protected_root(Path::new("/Users/x/Library/Keychains")));
-            assert!(scan::is_protected_root(Path::new("/Users/x/Library/Keychains/sub")));
-            assert!(scan::is_protected_root(Path::new("/Users/x/Library/Keychains/Cache")));
-            assert!(scan::is_protected_root(Path::new("/Users/x/Library/Messages/Cache")));
-            assert!(scan::is_protected_root(Path::new("/Users/x/Library/CloudStorage/GoogleDrive/Cache")));
-            assert!(scan::is_protected_root(Path::new(
-                "/Users/x/Library/Mobile Documents/com~apple~CloudDocs/Cache"
-            )));
-            assert!(scan::is_protected_root(Path::new(
-                "/Users/x/Library/Application Support/Code/User/Cache"
-            )));
-            assert!(scan::is_protected_root(Path::new(
-                "/Users/x/Library/Containers/com.tencent.xinWeChat/Data/Library/Preferences/Cache"
-            )));
-            // 大小写不敏感文件系统：小写路径同样命中红线。
-            assert!(scan::is_protected_root(Path::new("/Users/x/library/keychains")));
-            assert!(scan::is_protected_root(Path::new("/Users/x/documents")));
-            assert!(!scan::is_protected_root(Path::new(
-                "/Users/x/library/application support/google/chrome/default/cache"
-            )));
-            // `..` 不能绕过受保护目录判定。
-            assert!(scan::is_protected_root(Path::new(
-                "/Users/x/Library/Application Support/Google/Chrome/Default/Cache/../../../Documents"
-            )));
-            let h = std::env::var("HOME").unwrap();
-            let lower = h.to_lowercase();
-            assert!(scan::is_dangerous_root(Path::new(&format!("{lower}/library"))));
-            assert!(scan::is_dangerous_root(Path::new(&format!(
-                "{lower}/library/application support"
-            ))));
-        }
-        #[cfg(target_os = "linux")]
-        {
-            assert!(scan::is_protected_root(Path::new("/home/x/.config/slack")));
-            assert!(!scan::is_protected_root(Path::new("/home/x/.config/slack/Cache")));
-            assert!(scan::is_protected_root(Path::new("/home/x/.config/slack/storage")));
-            assert!(scan::is_protected_root(Path::new("/home/x/.mozilla/firefox/abc")));
-            assert!(!scan::is_protected_root(Path::new("/home/x/.mozilla/firefox/abc/cache2")));
-            assert!(scan::is_protected_root(Path::new("/home/x/.local/share/keyrings/Cache")));
-            assert!(!scan::is_protected_root(Path::new("/home/x/.cache/mozilla/firefox/abc")));
-            assert!(!scan::is_protected_root(Path::new("/home/x/.local/share/Trash")));
-        }
-        #[cfg(target_os = "windows")]
-        {
-            assert!(scan::is_protected_root(Path::new(
-                "C:/Users/x/AppData/Local/Google/Chrome/User Data/Default"
-            )));
-            assert!(!scan::is_protected_root(Path::new(
-                "C:/Users/x/AppData/Local/Google/Chrome/User Data/Default/Cache"
-            )));
-            assert!(scan::is_protected_root(Path::new(
-                "C:/Users/x/AppData/Roaming/Mozilla/Firefox/Profiles/abc"
-            )));
-            assert!(scan::is_protected_root(Path::new(
-                "C:/Users/x/AppData/Roaming/Microsoft/Credentials/Cache"
-            )));
-            assert!(!scan::is_protected_root(Path::new(
-                "C:/Users/x/AppData/Roaming/Mozilla/Firefox/Profiles/abc/cache2"
-            )));
-            assert!(!scan::is_protected_root(Path::new(
-                "C:/Users/x/AppData/Local/Mozilla/Firefox/Profiles/abc"
-            )));
-        }
-    }
 
     #[cfg(target_os = "macos")]
     #[test]
@@ -5658,15 +5548,19 @@ mod safety_tests {
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&base);
+        let real = base.join("real");
+        let child_real = real.join("Cache");
+        std::fs::create_dir_all(&child_real).unwrap();
+        std::fs::write(child_real.join("a.log"), b"a").unwrap();
         let parent = base
             .join("Library")
             .join("Application Support")
             .join("Google")
             .join("Chrome")
             .join("Default");
+        std::fs::create_dir_all(parent.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&real, &parent).unwrap();
         let child = parent.join("Cache");
-        std::fs::create_dir_all(&child).unwrap();
-        std::fs::write(child.join("a.log"), b"a").unwrap();
         let mk = |path: PathBuf| scan::ScanRoot {
             path,
             category: scan::Category::CustomDir,
@@ -5675,11 +5569,7 @@ mod safety_tests {
             is_user_selected: true,
         };
         let result = scan::scan(&[mk(parent.clone()), mk(child.clone())], 1000);
-        assert!(
-            result.errors.iter().any(|e| e.contains("受保护")),
-            "受保护父根应被拒绝: {:?}",
-            result.errors
-        );
+        assert!(result.skipped_links >= 1, "符号链接父根应被跳过");
         assert!(
             result.scanned_roots.contains(&child),
             "有效子根不应被无效父根阻塞: {:?}",
@@ -5689,4 +5579,3 @@ mod safety_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 }
-

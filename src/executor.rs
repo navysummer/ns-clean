@@ -181,12 +181,6 @@ pub fn execute(
             items.push(it);
             continue;
         }
-        if crate::scan::is_protected_root(&canonical_path) {
-            it.status = "跳过：受保护路径".into();
-            report.skipped.push(format!("{}：受保护路径", path.display()));
-            items.push(it);
-            continue;
-        }
         canonical_by_path.insert(path.clone(), canonical_path);
         valid_indices.push(items.len());
         items.push(it);
