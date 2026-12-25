@@ -806,6 +806,7 @@ impl CleanApp {
         self.ai_result.clear();
         self.ai_clean_review.clear();
         self.ai_clean_loading = false;
+        self.llm_error.clear();
         self.scroll.set_offset(point(px(0.0), px(0.0)));
         cx.notify();
 
