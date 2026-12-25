@@ -125,6 +125,7 @@ pub fn execute(
         .collect();
     let mut items: Vec<ManifestItem> = Vec::with_capacity(targets.len());
     let mut valid_indices: Vec<usize> = Vec::new();
+    let mut canonical_by_path: HashMap<PathBuf, PathBuf> = HashMap::new();
     for (path, size, cat) in targets {
         let mut it = ManifestItem {
             path: path.clone(),
@@ -186,6 +187,7 @@ pub fn execute(
             items.push(it);
             continue;
         }
+        canonical_by_path.insert(path.clone(), canonical_path);
         valid_indices.push(items.len());
         items.push(it);
     }
@@ -202,7 +204,7 @@ pub fn execute(
         HashMap::new()
     };
 
-    let mut removed_files: Vec<PathBuf> = Vec::new();
+    let mut removed_canonical_files: Vec<PathBuf> = Vec::new();
     for &i in &valid_indices {
         let path = items[i].path.clone();
         let size = items[i].size;
@@ -233,7 +235,12 @@ pub fn execute(
             Ok(method) => {
                 items[i].status = format!("已处理（{method}），释放 {} 字节", size);
                 report.freed_bytes += size;
-                removed_files.push(path);
+                removed_canonical_files.push(
+                    canonical_by_path
+                        .get(&path)
+                        .cloned()
+                        .unwrap_or_else(|| path.clone()),
+                );
             }
             Err(e) => {
                 items[i].status = format!("失败：{e}（可能被占用，请关闭对应应用后重试）");
@@ -251,10 +258,17 @@ pub fn execute(
         if allowed_roots.contains(&d) {
             continue;
         }
+        let d_canonical = match fs::canonicalize(&d) {
+            Ok(p) => p,
+            Err(_) => continue,
+        };
+        if canonical_roots.iter().any(|r| r == &d_canonical) {
+            continue;
+        }
         // 只考虑已删文件祖先链上的目录，避免误碰无关空目录
-        let on_chain = removed_files
+        let on_chain = removed_canonical_files
             .iter()
-            .any(|f| f.parent().map(|par| par.starts_with(&d)).unwrap_or(false));
+            .any(|f| f.parent().map(|par| par.starts_with(&d_canonical)).unwrap_or(false));
         if !on_chain {
             continue;
         }

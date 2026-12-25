@@ -3949,6 +3949,21 @@ mod tests {
         );
         assert!(docs.join("secret.txt").exists(), "受保护路径即使位于扫描根内也不得删除");
         assert!(report.items[0].status.contains("受保护"));
+
+        let sub = root.join("sub");
+        let other = root.join("other");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        std::fs::write(other.join("a.txt"), b"a").unwrap();
+        let mut dirs = std::collections::HashSet::new();
+        dirs.insert(sub.clone());
+        let report = executor::execute(
+            &[(sub.join("..").join("other").join("a.txt"), 1, "测试".into())],
+            std::slice::from_ref(&root),
+            &dirs,
+        );
+        assert!(report.items[0].status.starts_with("已处理"));
+        assert!(sub.exists(), "含 .. 的目标不应把无关空目录误判为祖先链");
         let _ = std::fs::remove_dir_all(&base);
     }
 
