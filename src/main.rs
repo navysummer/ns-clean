@@ -122,6 +122,7 @@ struct CleanApp {
     file_ext_cursor: usize,
     focused_field: Option<TextField>,
     focus_subs: Vec<Subscription>,
+    initial_focus_done: bool,
     cursor_visible: bool,
     scope_only: bool,
     show_about: bool,
@@ -206,6 +207,7 @@ impl CleanApp {
             file_ext_cursor: cfg.file_ext_text.chars().count(),
             focused_field: None,
             focus_subs: Vec::new(),
+            initial_focus_done: false,
             cursor_visible: true,
             scope_only: cfg.scope_only,
             show_about: false,
@@ -365,6 +367,7 @@ impl CleanApp {
                 self.close_overlays(cx);
             } else {
                 w.blur(cx);
+                w.focus(&self.root_focus, cx);
             }
             return;
         }
@@ -1123,6 +1126,7 @@ impl CleanApp {
                 self.status = format!("配置保存失败：{e}");
             }
             self.show_settings = false;
+            self.focused_field = None;
             changed = true;
         }
         if self.show_about {
@@ -1167,6 +1171,7 @@ impl CleanApp {
             self.status = format!("配置保存失败：{e}");
         }
         self.show_settings = false;
+        self.focused_field = None;
         cx.notify();
     }
 }
@@ -1909,6 +1914,12 @@ fn cursor_bar() -> Div {
 
 impl Render for CleanApp {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // 首次渲染把焦点交给根视图，保证启动后 Cmd/Ctrl 快捷键立即可用；
+        // 之后不再抢焦点，避免输入框刚聚焦就被根视图夺回。
+        if !self.initial_focus_done {
+            self.initial_focus_done = true;
+            _window.focus(&self.root_focus, cx);
+        }
         // 注册输入框焦点监听（只注册一次）：用于光标闪烁与快捷键判断。
         if self.focus_subs.is_empty() {
             let fields = [
@@ -4624,6 +4635,43 @@ mod ui_tests {
 
         stop.store(true, Ordering::Relaxed);
         let _ = server.join();
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[gpui::test]
+    fn ui_global_shortcuts(cx: &mut TestAppContext) {
+        let base = fixture("shortcuts");
+        std::fs::write(base.join("a.log"), b"a").unwrap();
+        let (view, cx) = new_app(cx);
+
+        // Cmd/Ctrl+, 打开设置，Esc 关闭。
+        cx.simulate_keystrokes("cmd-,");
+        draw(cx);
+        assert!(read(cx, &view, |a| a.show_settings));
+        cx.simulate_keystrokes("escape");
+        draw(cx);
+        assert!(!read(cx, &view, |a| a.show_settings));
+
+        // Cmd/Ctrl+O 打开目录选择器。
+        cx.simulate_keystrokes("cmd-o");
+        draw(cx);
+        assert!(cx.did_prompt_for_paths());
+        cx.simulate_path_prompt_response(|_| None);
+        cx.run_until_parked();
+        draw(cx);
+
+        // Cmd/Ctrl+R 复扫当前范围。
+        type_text(cx, "dir-input", &base.display().to_string());
+        click(cx, "btn-scan");
+        cx.run_until_parked();
+        draw(cx);
+        assert_eq!(read(cx, &view, |a| a.candidates.len()), 1);
+        std::fs::write(base.join("b.log"), b"b").unwrap();
+        cx.simulate_keystrokes("cmd-r");
+        cx.run_until_parked();
+        draw(cx);
+        assert_eq!(read(cx, &view, |a| a.candidates.len()), 2);
+
         let _ = std::fs::remove_dir_all(&base);
     }
 
