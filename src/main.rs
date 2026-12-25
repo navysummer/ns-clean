@@ -4448,6 +4448,13 @@ mod ui_tests {
         cx.simulate_keystrokes("escape");
         draw(cx);
         assert!(read(cx, &view, |a| a.focused_field.is_none()), "Esc 应使输入框失焦");
+        // 失焦后焦点回到根视图，全局快捷键仍可用。
+        cx.simulate_keystrokes("cmd-,");
+        draw(cx);
+        assert!(read(cx, &view, |a| a.show_settings));
+        cx.simulate_keystrokes("escape");
+        draw(cx);
+        assert!(!read(cx, &view, |a| a.show_settings));
     }
 
     #[gpui::test]
