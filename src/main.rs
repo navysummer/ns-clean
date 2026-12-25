@@ -4684,6 +4684,66 @@ mod ui_tests {
     }
 
     #[gpui::test]
+    fn ui_fetch_models_failure_shows_error(cx: &mut TestAppContext) {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_flag = stop.clone();
+        let server = std::thread::spawn(move || {
+            while !stop_flag.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                        let mut buf = [0u8; 16384];
+                        let _ = stream.read(&mut buf);
+                        let body = "models unavailable";
+                        let resp = format!(
+                            "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
+                        let _ = stream.write_all(resp.as_bytes());
+                        let _ = stream.flush();
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let (view, cx) = new_app(cx);
+        click(cx, "btn-settings");
+        click(cx, "tab-llm");
+        type_text(cx, "llm-base-url", &format!("http://{addr}/v1"));
+        click(cx, "btn-fetch-models");
+        for _ in 0..500 {
+            cx.run_until_parked();
+            if read(cx, &view, |a| !a.llm_fetching_models && !a.llm_error.is_empty()) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(read(cx, &view, |a| !a.llm_fetching_models));
+        assert!(read(cx, &view, |a| a.llm_error.contains("HTTP 500")));
+        assert!(read(cx, &view, |a| a.llm_models.is_empty()));
+        assert!(read(cx, &view, |a| a.llm_models_note.is_empty()));
+        assert!(read(cx, &view, |a| a.show_settings));
+
+        stop.store(true, Ordering::Relaxed);
+        let _ = server.join();
+    }
+
+    #[gpui::test]
     fn ui_ai_review_failure_does_not_block_confirm(cx: &mut TestAppContext) {
         use std::io::{Read, Write};
         use std::net::TcpListener;
