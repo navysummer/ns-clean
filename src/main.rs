@@ -1593,7 +1593,7 @@ fn settings_scan_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp
             div()
                 .text_xs()
                 .text_color(rgb(TEXT_DIM))
-                .child("设置扫描时匹配的文件后缀（逗号分隔，如 log,txt,tmp）。留空 = 全部文件。修改后下次扫描生效。"),
+                .child("设置扫描时匹配的文件后缀（逗号分隔，如 log,txt,tmp 或 *.log）。留空或 * = 全部文件。修改后下次扫描生效。"),
         )
         .child(
             div()
@@ -1630,7 +1630,7 @@ fn settings_scan_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp
                         }))
                         .child(input_content_at(
                             &app.file_ext_text,
-                            "留空 = 全部文件；如 log,txt,tmp",
+                            "留空 = 全部文件；如 log,txt,tmp 或 *.log",
                             focused,
                             app.cursor_visible,
                             app.file_ext_cursor,
@@ -3024,7 +3024,7 @@ impl Render for CleanApp {
                                         "分类按类别展示风险：用户临时文件 / 回收站 / 崩溃报告为低风险可再生成；浏览器、开发工具、应用缓存与日志为中风险，建议关闭对应应用后清理；Downloads 中的安装包与自选目录文件为需确认项（可能是唯一副本）。",
                                         "Downloads 默认仅收安装包（dmg / pkg / iso / msi / exe / deb / rpm / appimage），其他文件是保留项，不会出现在候选树中。",
                                         "自选目录默认「只扫自选目录」：选择 ~/Downloads 将只扫描该目录，树顶层就是该目录本身，其下全部普通文件都是候选、可逐项核对；如需同时扫描默认规则，可切换范围开关。拒绝访问与超限项会如实写入扫描报告。",
-                                        "「设置 → 扫描设置」可按后缀过滤候选（留空 = 全部文件）；未命中后缀的文件作为保留项，不进树，也不会导致其父目录被删。",
+                                        "「设置 → 扫描设置」可按后缀过滤候选（留空或 * = 全部文件，支持 log、.log、*.log 写法）；未命中后缀的文件作为保留项，不进树，也不会导致其父目录被删。",
                                         "快速扫描为多线程目录队列并行遍历：以单个目录为任务分发，子项用 DirEntry 类型判断，仅候选文件读取一次元数据，线程本地累积后统一合并去重；全局条目预算超限会明确报告未完整枚举。",
                                     ]))
                                     .child(about_section("删除规则（不可绕过）", &[
@@ -4047,6 +4047,10 @@ mod tests {
         assert_eq!(
             scan::parse_ext_filter("log, .TXT; log.gz  ds_store"),
             vec!["log", "txt", "log.gz", "ds_store"]
+        );
+        assert_eq!(
+            scan::parse_ext_filter("*.log, *.*, *, .TXT, *.tar.gz"),
+            vec!["log", "txt", "tar.gz"]
         );
         assert!(scan::parse_ext_filter(" , ; ").is_empty());
     }

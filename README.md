@@ -115,7 +115,7 @@ cargo run --features visual-test -- --visual-capture
 
 ## 设置与大模型辅助
 
-- 顶栏「设置」打开设置面板：「扫描设置」可配置扫描文件格式后缀（默认留空 = 全部文件，可清空；未命中后缀的文件作为保留项不进树，也不会导致父目录被删）；「大模型」可配置 Base URL、API Key、接口格式（OpenAI Chat / OpenAI Responses / Anthropic Messages）与模型列表（点「获取模型列表」拉取，只能从列表选择模型，不能手输）。API Key 默认掩码显示，可用按钮或 Cmd/Ctrl+L 切换显示。
+- 顶栏「设置」打开设置面板：「扫描设置」可配置扫描文件格式后缀（默认留空 = 全部文件，可清空；支持 `log`、`.log`、`*.log` 写法，`*` 视为全部文件；未命中后缀的文件作为保留项不进树，也不会导致父目录被删）；「大模型」可配置 Base URL、API Key、接口格式（OpenAI Chat / OpenAI Responses / Anthropic Messages）与模型列表（点「获取模型列表」拉取，只能从列表选择模型，不能手输）。API Key 默认掩码显示，可用按钮或 Cmd/Ctrl+L 切换显示。
 - 配置大模型后，顶栏「开始扫描」变为「AI 辅助扫描」、底部「清理所选」变为「AI 辅助清理所选」、「复扫」变为「AI 辅助复扫」。扫描/复扫会请求 AI 给出规则建议（显示在右侧「AI 建议」），清理确认时会请求 AI 对所选清单做安全复核；AI 仅提供建议，不会自动改动规则或代替你确认。未配置时保持原行为。
 - 配置持久化到 `~/.config/ns-clean/config.json`（Unix 权限 0600），包含后缀过滤、Base URL、API Key、模型、接口格式与范围开关；测试构建不写用户配置。
 - 所有输入框聚焦显示闪烁光标，光标按实际编辑位置渲染；支持左右/Home/End、退格/Delete、Cmd/Ctrl+左右跳到行首/行尾、Cmd/Ctrl+退格/Delete 删除到行首/行尾、Cmd/Ctrl+V 粘贴；文本左对齐，光标为独立竖线不挤占文字。

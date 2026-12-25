@@ -97,8 +97,12 @@ pub struct ScanOptions {
 pub fn parse_ext_filter(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for raw in text.split(|c: char| c == ',' || c == ';' || c.is_whitespace()) {
-        let token = raw.trim().trim_start_matches('.').to_lowercase();
-        if !token.is_empty() && !out.contains(&token) {
+        let token = raw
+            .trim()
+            .trim_start_matches('*')
+            .trim_start_matches('.')
+            .to_lowercase();
+        if !token.is_empty() && token != "*" && !out.contains(&token) {
             out.push(token);
         }
     }
