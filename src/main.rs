@@ -5284,6 +5284,18 @@ mod safety_tests {
             )));
             assert!(scan::is_protected_root(Path::new("/Users/x/Library/Keychains")));
             assert!(scan::is_protected_root(Path::new("/Users/x/Library/Keychains/sub")));
+            assert!(scan::is_protected_root(Path::new("/Users/x/Library/Keychains/Cache")));
+            assert!(scan::is_protected_root(Path::new("/Users/x/Library/Messages/Cache")));
+            assert!(scan::is_protected_root(Path::new("/Users/x/Library/CloudStorage/GoogleDrive/Cache")));
+            assert!(scan::is_protected_root(Path::new(
+                "/Users/x/Library/Mobile Documents/com~apple~CloudDocs/Cache"
+            )));
+            assert!(scan::is_protected_root(Path::new(
+                "/Users/x/Library/Application Support/Code/User/Cache"
+            )));
+            assert!(scan::is_protected_root(Path::new(
+                "/Users/x/Library/Containers/com.tencent.xinWeChat/Data/Library/Preferences/Cache"
+            )));
             // 大小写不敏感文件系统：小写路径同样命中红线。
             assert!(scan::is_protected_root(Path::new("/Users/x/library/keychains")));
             assert!(scan::is_protected_root(Path::new("/Users/x/documents")));
@@ -5308,6 +5320,7 @@ mod safety_tests {
             assert!(scan::is_protected_root(Path::new("/home/x/.config/slack/storage")));
             assert!(scan::is_protected_root(Path::new("/home/x/.mozilla/firefox/abc")));
             assert!(!scan::is_protected_root(Path::new("/home/x/.mozilla/firefox/abc/cache2")));
+            assert!(scan::is_protected_root(Path::new("/home/x/.local/share/keyrings/Cache")));
             assert!(!scan::is_protected_root(Path::new("/home/x/.cache/mozilla/firefox/abc")));
             assert!(!scan::is_protected_root(Path::new("/home/x/.local/share/Trash")));
         }
@@ -5321,6 +5334,9 @@ mod safety_tests {
             )));
             assert!(scan::is_protected_root(Path::new(
                 "C:/Users/x/AppData/Roaming/Mozilla/Firefox/Profiles/abc"
+            )));
+            assert!(scan::is_protected_root(Path::new(
+                "C:/Users/x/AppData/Roaming/Microsoft/Credentials/Cache"
             )));
             assert!(!scan::is_protected_root(Path::new(
                 "C:/Users/x/AppData/Roaming/Mozilla/Firefox/Profiles/abc/cache2"

@@ -410,6 +410,79 @@ const PROTECTED_SUFFIXES_PLATFORM: &[&[&str]] = &[
     &[".local", "share", "keyrings"],
 ];
 
+/// 受保护目录中允许放行缓存子目录的浏览器/应用配置目录。
+/// 仅当最近的受保护祖先是这些目录之一，且路径本身含明确缓存组件时才放行；
+/// 钥匙串、邮件、信息、照片、云盘、编辑器 User 配置等一律不放行。
+#[cfg(target_os = "macos")]
+const CACHE_ALLOWED_SUFFIXES: &[&[&str]] = &[
+    &["Library", "Application Support", "Google", "Chrome"],
+    &["Library", "Application Support", "BraveSoftware"],
+    &["Library", "Application Support", "Microsoft Edge"],
+    &["Library", "Application Support", "Firefox"],
+    &["Library", "Application Support", "Chromium"],
+    &["Library", "Application Support", "Arc"],
+    &["Library", "Application Support", "Vivaldi"],
+    &["Library", "Application Support", "Opera"],
+    &["Library", "Application Support", "Slack"],
+    &["Library", "Application Support", "discord"],
+    &["Library", "Application Support", "Telegram Desktop"],
+    &["Library", "Containers", "com.tencent.xinWeChat"],
+    &["Library", "Containers", "com.tencent.qq"],
+];
+
+#[cfg(target_os = "windows")]
+const CACHE_ALLOWED_SUFFIXES: &[&[&str]] = &[
+    &["AppData", "Local", "Google", "Chrome", "User Data"],
+    &["AppData", "Local", "BraveSoftware"],
+    &["AppData", "Local", "Microsoft", "Edge", "User Data"],
+    &["AppData", "Local", "Chromium", "User Data"],
+    &["AppData", "Roaming", "Slack"],
+    &["AppData", "Roaming", "discord"],
+    &["AppData", "Roaming", "Telegram Desktop"],
+    &["AppData", "Roaming", "Mozilla", "Firefox"],
+];
+
+#[cfg(target_os = "linux")]
+const CACHE_ALLOWED_SUFFIXES: &[&[&str]] = &[
+    &[".config", "google-chrome"],
+    &[".config", "chromium"],
+    &[".config", "microsoft-edge"],
+    &[".config", "BraveSoftware"],
+    &[".config", "opera"],
+    &[".config", "vivaldi"],
+    &[".mozilla"],
+    &[".config", "slack"],
+    &[".config", "discord"],
+    &[".config", "teams"],
+];
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+const CACHE_ALLOWED_SUFFIXES: &[&[&str]] = &[];
+
+fn path_ends_with_suffix(path: &Path, suffix: &[&str]) -> bool {
+    let comps: Vec<String> = path
+        .components()
+        .filter_map(|c| match c {
+            std::path::Component::Normal(s) => Some(s.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .collect();
+    if comps.len() < suffix.len() {
+        return false;
+    }
+    let start = comps.len() - suffix.len();
+    suffix
+        .iter()
+        .zip(&comps[start..])
+        .all(|(a, b)| a.eq_ignore_ascii_case(b))
+}
+
+fn is_cache_allowed_ancestor(path: &Path) -> bool {
+    CACHE_ALLOWED_SUFFIXES
+        .iter()
+        .any(|suffix| path_ends_with_suffix(path, suffix))
+}
+
 fn is_protected(path: &Path) -> bool {
     // 以字节比较组件与受保护后缀，避免每个文件都分配组件 Vec
     #[cfg(unix)]
@@ -562,22 +635,25 @@ pub fn is_protected_root(path: &Path) -> bool {
     if is_protected(&p) {
         return true;
     }
-    let mut inside = false;
+    let mut nearest_protected: Option<&Path> = None;
     let mut cur = p.parent();
     while let Some(parent) = cur {
         if is_protected(parent) {
-            inside = true;
+            nearest_protected = Some(parent);
             break;
         }
         cur = parent.parent();
     }
-    if !inside {
+    let Some(ancestor) = nearest_protected else {
         return false;
-    }
+    };
     if is_user_content_path(&p) {
         return true;
     }
-    !is_cache_component(&p)
+    if !is_cache_component(&p) {
+        return true;
+    }
+    !is_cache_allowed_ancestor(ancestor)
 }
 
 fn norm_path(path: &Path) -> PathBuf {
