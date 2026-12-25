@@ -278,14 +278,14 @@ impl CleanApp {
         } else {
             part
         };
-        if unquoted == "~" || unquoted.starts_with("~/") || unquoted.starts_with("~\\") {
-            if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
-                let home = PathBuf::from(home);
-                if unquoted == "~" {
-                    return home;
-                }
-                return home.join(&unquoted[2..]);
+        if (unquoted == "~" || unquoted.starts_with("~/") || unquoted.starts_with("~\\"))
+            && let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
+        {
+            let home = PathBuf::from(home);
+            if unquoted == "~" {
+                return home;
             }
+            return home.join(&unquoted[2..]);
         }
         PathBuf::from(unquoted)
     }
