@@ -389,7 +389,10 @@ impl CleanApp {
         let mods = ev.keystroke.modifiers;
         let key = ev.keystroke.key.as_str();
         if key == "escape" {
-            if self.show_settings || self.show_about || self.phase == Phase::Confirming {
+            if self.model_dropdown_open {
+                self.model_dropdown_open = false;
+                cx.notify();
+            } else if self.show_settings || self.show_about || self.phase == Phase::Confirming {
                 self.close_overlays(cx);
             } else {
                 w.blur(cx);
@@ -1830,6 +1833,7 @@ fn settings_llm_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp>
                                 .cursor_pointer()
                                 .hover(|s| s.border_color(stroke(100)))
                                 .on_click(cx.listener(|this, _ev, w, cx| {
+                                    cx.stop_propagation();
                                     w.focus(&this.root_focus, cx);
                                     this.model_dropdown_open = !this.model_dropdown_open;
                                     cx.notify();
@@ -2951,7 +2955,12 @@ impl Render for CleanApp {
                     .justify_center()
                     .on_click(cx.listener(|this, _ev, _w, cx| {
                         cx.stop_propagation();
-                        this.close_overlays(cx);
+                        if this.model_dropdown_open {
+                            this.model_dropdown_open = false;
+                            cx.notify();
+                        } else {
+                            this.close_overlays(cx);
+                        }
                     }))
                     .child(
                         div()
@@ -3080,7 +3089,12 @@ impl Render for CleanApp {
                     .justify_center()
                     .on_click(cx.listener(|this, _ev, _w, cx| {
                         cx.stop_propagation();
-                        this.close_overlays(cx);
+                        if this.model_dropdown_open {
+                            this.model_dropdown_open = false;
+                            cx.notify();
+                        } else {
+                            this.close_overlays(cx);
+                        }
                     }))
                     .child(
                         div()
@@ -3095,7 +3109,13 @@ impl Render for CleanApp {
                             .border_1()
                             .border_color(stroke(82))
                             .bg(rgb(BG1))
-                            .on_click(|_ev, _w, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, _ev, _w, cx| {
+                                cx.stop_propagation();
+                                if this.model_dropdown_open {
+                                    this.model_dropdown_open = false;
+                                    cx.notify();
+                                }
+                            }))
                             .child(
                                 div()
                                     .flex()
@@ -3143,6 +3163,7 @@ impl Render for CleanApp {
                                             .on_click(cx.listener(|this, _ev, w, cx| {
                                                 this.settings_tab = SettingsTab::Scan;
                                                 this.model_dropdown_open = false;
+                                                this.settings_scroll.set_offset(point(px(0.0), px(0.0)));
                                                 w.focus(&this.root_focus, cx);
                                                 cx.notify();
                                             }))
@@ -3171,6 +3192,7 @@ impl Render for CleanApp {
                                             .on_click(cx.listener(|this, _ev, w, cx| {
                                                 this.settings_tab = SettingsTab::Llm;
                                                 this.model_dropdown_open = false;
+                                                this.settings_scroll.set_offset(point(px(0.0), px(0.0)));
                                                 w.focus(&this.root_focus, cx);
                                                 cx.notify();
                                             }))
@@ -3303,7 +3325,13 @@ impl Render for CleanApp {
                             .border_1()
                             .border_color(stroke(82))
                             .bg(rgb(BG1))
-                            .on_click(|_ev, _w, cx| cx.stop_propagation())
+                            .on_click(cx.listener(|this, _ev, _w, cx| {
+                                cx.stop_propagation();
+                                if this.model_dropdown_open {
+                                    this.model_dropdown_open = false;
+                                    cx.notify();
+                                }
+                            }))
                             .child(
                                 div()
                                     .flex()
@@ -3434,7 +3462,12 @@ impl Render for CleanApp {
                 let mods = &ev.keystroke.modifiers;
                 let key = ev.keystroke.key.as_str();
                 if key == "escape" {
-                    this.close_overlays(cx);
+                    if this.model_dropdown_open {
+                        this.model_dropdown_open = false;
+                        cx.notify();
+                    } else {
+                        this.close_overlays(cx);
+                    }
                     return;
                 }
                 if (mods.platform || mods.control) && key == "r" {
@@ -4477,6 +4510,76 @@ mod ui_tests {
         cx.simulate_keystrokes("escape");
         draw(cx);
         assert!(!read(cx, &view, |a| a.show_about), "Esc 应关闭软件介绍");
+    }
+
+    #[gpui::test]
+    fn ui_model_dropdown_dismiss_and_tab_scroll(cx: &mut TestAppContext) {
+        let (view, cx) = new_app(cx);
+        click(cx, "btn-settings");
+        click(cx, "tab-llm");
+        cx.update(|_, cx| {
+            view.update(cx, |app, cx| {
+                app.llm_models = vec!["m1".into(), "m2".into()];
+                app.llm_model_id = "m1".into();
+                app.model_dropdown_open = true;
+                app.settings_scroll.set_offset(point(px(0.0), px(120.0)));
+                cx.notify();
+            });
+        });
+        draw(cx);
+        assert!(read(cx, &view, |a| a.model_dropdown_open));
+
+        // 点击弹层空白处只收起下拉，不关闭设置。
+        let modal = bounds(cx, "settings-modal");
+        cx.simulate_click(
+            point(modal.origin.x + px(120.0), modal.origin.y + px(28.0)),
+            Modifiers::default(),
+        );
+        draw(cx);
+        assert!(!read(cx, &view, |a| a.model_dropdown_open), "点击弹层空白应收起下拉");
+        assert!(read(cx, &view, |a| a.show_settings), "收起下拉不应关闭设置");
+
+        // Esc 先收起下拉，再按一次才关闭设置。
+        click(cx, "model-select");
+        assert!(read(cx, &view, |a| a.model_dropdown_open));
+        cx.simulate_keystrokes("escape");
+        draw(cx);
+        assert!(!read(cx, &view, |a| a.model_dropdown_open));
+        assert!(read(cx, &view, |a| a.show_settings));
+        cx.simulate_keystrokes("escape");
+        draw(cx);
+        assert!(!read(cx, &view, |a| a.show_settings));
+
+        // 点击遮罩：第一次收起下拉，第二次关闭设置。
+        click(cx, "btn-settings");
+        click(cx, "tab-llm");
+        cx.update(|_, cx| {
+            view.update(cx, |app, cx| {
+                app.model_dropdown_open = true;
+                cx.notify();
+            });
+        });
+        draw(cx);
+        cx.simulate_click(point(px(5.0), px(5.0)), Modifiers::default());
+        draw(cx);
+        assert!(!read(cx, &view, |a| a.model_dropdown_open));
+        assert!(read(cx, &view, |a| a.show_settings));
+        cx.simulate_click(point(px(5.0), px(5.0)), Modifiers::default());
+        draw(cx);
+        assert!(!read(cx, &view, |a| a.show_settings));
+
+        // 切换标签时滚动位置回到顶部。
+        click(cx, "btn-settings");
+        cx.update(|_, cx| {
+            view.update(cx, |app, cx| {
+                app.settings_scroll.set_offset(point(px(0.0), px(120.0)));
+                cx.notify();
+            });
+        });
+        draw(cx);
+        click(cx, "tab-llm");
+        let off = read(cx, &view, |a| a.settings_scroll.offset());
+        assert_eq!(off.y, px(0.0), "切换标签后应回到顶部");
     }
 
     #[gpui::test]
