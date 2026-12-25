@@ -126,7 +126,7 @@ pub fn execute(
             size: *size,
             category: cat.clone(),
             status: String::new(),
-            rollback: "已移入系统废纸篓/隔离区外可恢复项需在预览中确认；本批次记录原路径".into(),
+            rollback: "优先移入系统废纸篓/回收站（可恢复）；失败则直接删除；本批次记录原路径".into(),
         };
         if !allowed_roots.iter().any(|r| path.starts_with(r)) {
             it.status = "跳过：越出批准扫描根".into();
