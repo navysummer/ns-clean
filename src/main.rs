@@ -4247,6 +4247,22 @@ mod ui_tests {
         assert!(read(cx, &view, |a| matches!(a.phase, Phase::Ready)));
         assert!(base.join("a.log").exists(), "取消后不得删除文件");
 
+        // Esc 与点击遮罩同样取消确认，不删除文件。
+        click(cx, "btn-clean");
+        cx.simulate_keystrokes("escape");
+        draw(cx);
+        assert!(read(cx, &view, |a| matches!(a.phase, Phase::Ready)));
+        assert!(base.join("a.log").exists(), "Esc 取消后不得删除文件");
+        click(cx, "btn-clean");
+        let overlay = bounds(cx, "confirm-overlay");
+        cx.simulate_click(
+            point(overlay.origin.x + px(5.0), overlay.origin.y + px(5.0)),
+            Modifiers::default(),
+        );
+        draw(cx);
+        assert!(read(cx, &view, |a| matches!(a.phase, Phase::Ready)));
+        assert!(base.join("a.log").exists(), "点击遮罩取消后不得删除文件");
+
         // 再次确认执行：a.log 删除，扫描根目录保留。
         click(cx, "btn-clean");
         click(cx, "btn-exec");
