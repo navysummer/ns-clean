@@ -49,7 +49,7 @@ Rust + GPUI 的谨慎清理工具，支持 **macOS / Windows / Linux** 三平台
 
 ```bash
 cargo run --release   # 开发运行
-cargo test            # 32 个测试：纯逻辑 + 并行扫描 + 执行器真实文件系统回归 + GPUI 真实事件交互测试
+cargo test            # 35 个测试：纯逻辑 + 并行扫描 + 执行器真实文件系统回归 + GPUI 真实事件交互测试
 cargo clippy --all-targets  # 零警告
 cargo build --release # 产物 target/release/ns-clean
 ```
@@ -104,8 +104,9 @@ cargo run --features visual-test -- --visual-capture
 
 ## 操作流程
 
-1. 点「开始扫描」（或先「选择目录…」加入自选范围，可多次选择追加；也可直接在自选目录输入框手动键入/粘贴路径）。
-   输入框支持左右/Home/End、退格/Delete、Cmd/Ctrl+左右按词移动、Cmd/Ctrl+退格/Delete 按词删除、
+1. 点「开始扫描」（或先「选择目录…」加入自选范围，可多次选择追加；也可直接在自选目录输入框手动键入/粘贴路径，
+   支持 `~` 展开与带引号的路径）。
+   输入框支持左右/Home/End、退格/Delete、Cmd/Ctrl+左右跳到行首/行尾、Cmd/Ctrl+退格/Delete 删除到行首/行尾、
    Cmd/Ctrl+V 粘贴（目录/后缀输入框多行会转成逗号分隔）；Esc 在无浮层时让输入框失焦。
    目录选择与复扫前都会校验：不存在/非目录/符号链接/受保护目录/范围过大都会拒绝并提示。
 2. 根目录逐层展开核对；点整行可展开目录或勾选文件，工具栏支持「展开全部 / 折叠全部 / 全选 / 清空」，
@@ -119,7 +120,7 @@ cargo run --features visual-test -- --visual-capture
 - 顶栏「设置」打开设置面板：「扫描设置」可配置扫描文件格式后缀（默认留空 = 全部文件，可清空；未命中后缀的文件作为保留项不进树，也不会导致父目录被删）；「大模型」可配置 Base URL、API Key、接口格式（OpenAI Chat / OpenAI Responses / Anthropic Messages）与模型列表（点「获取模型列表」拉取，只能从列表选择模型，不能手输）。API Key 默认掩码显示，可用按钮或 Cmd/Ctrl+L 切换显示。
 - 配置大模型后，顶栏「开始扫描」变为「AI 辅助扫描」、底部「清理所选」变为「AI 辅助清理所选」、「复扫」变为「AI 辅助复扫」。扫描/复扫会请求 AI 给出规则建议（显示在右侧「AI 建议」），清理确认时会请求 AI 对所选清单做安全复核；AI 仅提供建议，不会自动改动规则或代替你确认。未配置时保持原行为。
 - 配置持久化到 `~/.config/ns-clean/config.json`（Unix 权限 0600），包含后缀过滤、Base URL、API Key、模型、接口格式与范围开关；测试构建不写用户配置。
-- 所有输入框聚焦显示闪烁光标，光标按实际编辑位置渲染；支持左右/Home/End、退格/Delete、Cmd/Ctrl+左右按词移动、Cmd/Ctrl+退格/Delete 按词删除、Cmd/Ctrl+V 粘贴；文本左对齐，光标为独立竖线不挤占文字。
+- 所有输入框聚焦显示闪烁光标，光标按实际编辑位置渲染；支持左右/Home/End、退格/Delete、Cmd/Ctrl+左右跳到行首/行尾、Cmd/Ctrl+退格/Delete 删除到行首/行尾、Cmd/Ctrl+V 粘贴；文本左对齐，光标为独立竖线不挤占文字。
 - 设置/软件介绍/确认弹层支持点击遮罩关闭、Esc 关闭、内容区阻止冒泡与滚动；顶栏「软件介绍」可打开完整规则说明。
 
 ## 结构
