@@ -1033,6 +1033,7 @@ impl CleanApp {
         self.ai_seq = self.ai_seq.wrapping_add(1);
         self.ai_busy = false;
         self.ai_clean_loading = false;
+        self.needs_root_focus = true;
         self.status = "执行中…仅删除已批准的末级候选文件；目录仅在其变空后删除。".into();
         cx.notify();
 
@@ -2053,9 +2054,10 @@ impl Render for CleanApp {
                             .text_color(rgb(ACCENT3))
                             .text_sm()
                             .cursor_pointer()
-                            .on_click(cx.listener(move |this, _ev: &gpui::ClickEvent, _w, cx| {
+                            .on_click(cx.listener(move |this, _ev: &gpui::ClickEvent, w, cx| {
                                 cx.stop_propagation();
                                 this.toggle_expand(gid);
+                                w.focus(&this.root_focus, cx);
                                 cx.notify();
                             }))
                             .child(if expanded { "▾" } else { "▸" }),
@@ -2073,9 +2075,10 @@ impl Render for CleanApp {
                         .text_color(box_color)
                         .text_lg()
                         .cursor_pointer()
-                        .on_click(cx.listener(move |this, _ev: &gpui::ClickEvent, _w, cx| {
+                        .on_click(cx.listener(move |this, _ev: &gpui::ClickEvent, w, cx| {
                             cx.stop_propagation();
                             this.toggle_check(cid);
+                            w.focus(&this.root_focus, cx);
                             cx.notify();
                         }))
                         .child(box_glyph),
@@ -2168,9 +2171,10 @@ impl Render for CleanApp {
                             .text_xs()
                             .cursor_pointer()
                             .hover(|s| s.text_color(rgb(TEXT)))
-                            .on_click(cx.listener(move |this, _ev: &gpui::ClickEvent, _w, cx| {
+                            .on_click(cx.listener(move |this, _ev: &gpui::ClickEvent, w, cx| {
                                 cx.stop_propagation();
                                 this.toggle_all_within(rid);
+                                w.focus(&this.root_focus, cx);
                                 cx.notify();
                             }))
                             .child(all_label),
