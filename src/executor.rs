@@ -139,27 +139,6 @@ pub fn execute(
             items.push(it);
             continue;
         }
-        let canonical_path = match fs::canonicalize(path) {
-            Ok(p) => p,
-            Err(e) => {
-                it.status = format!("跳过：无法解析路径（{e}）");
-                report.skipped.push(format!("{}：无法解析路径", path.display()));
-                items.push(it);
-                continue;
-            }
-        };
-        if !canonical_roots.iter().any(|r| canonical_path.starts_with(r)) {
-            it.status = "跳过：越出批准扫描根".into();
-            report.skipped.push(format!("{}：越界，拒绝", path.display()));
-            items.push(it);
-            continue;
-        }
-        if crate::scan::is_protected_root(&canonical_path) {
-            it.status = "跳过：受保护路径".into();
-            report.skipped.push(format!("{}：受保护路径", path.display()));
-            items.push(it);
-            continue;
-        }
         let md = match fs::symlink_metadata(path) {
             Ok(m) => m,
             Err(e) => {
@@ -183,6 +162,27 @@ pub fn execute(
         if md.len() != *size {
             it.status = format!("跳过：大小已变化（扫描 {}，现在 {}）", size, md.len());
             report.skipped.push(format!("{}：扫描后大小变化", path.display()));
+            items.push(it);
+            continue;
+        }
+        let canonical_path = match fs::canonicalize(path) {
+            Ok(p) => p,
+            Err(e) => {
+                it.status = format!("跳过：无法解析路径（{e}）");
+                report.skipped.push(format!("{}：无法解析路径", path.display()));
+                items.push(it);
+                continue;
+            }
+        };
+        if !canonical_roots.iter().any(|r| canonical_path.starts_with(r)) {
+            it.status = "跳过：越出批准扫描根".into();
+            report.skipped.push(format!("{}：越界，拒绝", path.display()));
+            items.push(it);
+            continue;
+        }
+        if crate::scan::is_protected_root(&canonical_path) {
+            it.status = "跳过：受保护路径".into();
+            report.skipped.push(format!("{}：受保护路径", path.display()));
             items.push(it);
             continue;
         }
