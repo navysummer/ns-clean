@@ -782,7 +782,7 @@ impl CleanApp {
     }
 
     fn start_scan(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.busy() {
+        if self.busy() || self.phase == Phase::Confirming {
             return false;
         }
         if !self.validate_dirs() {
@@ -932,7 +932,7 @@ impl CleanApp {
     }
 
     fn pick_dir(&mut self, cx: &mut Context<Self>) {
-        if self.phase == Phase::Confirming {
+        if self.busy() || self.phase == Phase::Confirming {
             return;
         }
         let rx = cx.prompt_for_paths(PathPromptOptions {
@@ -1018,6 +1018,8 @@ impl CleanApp {
         if self.busy() || self.phase == Phase::Confirming {
             return;
         }
+        let valid_paths: HashSet<&PathBuf> = self.candidates.iter().map(|c| &c.path).collect();
+        self.selection.retain(|p| valid_paths.contains(p));
         if self.selection.is_empty() {
             self.status = "尚未勾选任何文件。".into();
             cx.notify();
@@ -4784,6 +4786,8 @@ mod ui_tests {
                 assert!(!app.show_about, "确认弹层打开时不应在背后打开软件介绍");
                 app.rescan(cx);
                 assert!(matches!(app.phase, Phase::Confirming), "确认弹层打开时不应被复扫打断");
+                assert!(!app.start_scan(cx), "确认弹层打开时不应开始扫描");
+                assert!(matches!(app.phase, Phase::Confirming));
                 app.pick_dir(cx);
                 assert!(matches!(app.phase, Phase::Confirming), "确认弹层打开时不应弹出目录选择器");
             });
@@ -4797,6 +4801,13 @@ mod ui_tests {
             view.update(cx, |app, cx| {
                 app.selection.insert(PathBuf::from("/tmp/ns-clean-not-confirmed"));
                 app.phase = Phase::Ready;
+                app.open_confirm(cx);
+                assert!(
+                    matches!(app.phase, Phase::Ready),
+                    "没有有效候选时不应进入确认阶段"
+                );
+                assert!(app.selection.is_empty(), "过期选择应被清理");
+                app.selection.insert(PathBuf::from("/tmp/ns-clean-not-confirmed"));
                 let before = app.status.clone();
                 app.confirm_execute(cx);
                 assert!(
@@ -5068,7 +5079,15 @@ mod ui_tests {
         let (view, cx) = new_app(cx);
         cx.update(|_, cx| {
             view.update(cx, |app, cx| {
-                app.selection.insert(PathBuf::from("/tmp/ns-clean-placeholder"));
+                let path = PathBuf::from("/tmp/ns-clean-placeholder");
+                app.candidates.push(scan::Candidate {
+                    path: path.clone(),
+                    size: 1,
+                    category: scan::Category::CustomDir,
+                    rule: "测试".into(),
+                    mtime: None,
+                });
+                app.selection.insert(path);
                 app.ai_busy = true;
                 app.ai_result = "AI 分析中…".into();
                 app.open_confirm(cx);
