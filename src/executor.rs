@@ -119,6 +119,10 @@ pub fn execute(
     };
 
     // 1) 逐文件复核（存在、非链接、普通文件、仍在批准根内、大小未变）
+    let canonical_roots: Vec<PathBuf> = allowed_roots
+        .iter()
+        .filter_map(|r| fs::canonicalize(r).ok())
+        .collect();
     let mut items: Vec<ManifestItem> = Vec::with_capacity(targets.len());
     let mut valid_indices: Vec<usize> = Vec::new();
     for (path, size, cat) in targets {
@@ -132,6 +136,27 @@ pub fn execute(
         if !allowed_roots.iter().any(|r| path.starts_with(r)) {
             it.status = "跳过：越出批准扫描根".into();
             report.skipped.push(format!("{}：越界，拒绝", path.display()));
+            items.push(it);
+            continue;
+        }
+        let canonical_path = match fs::canonicalize(path) {
+            Ok(p) => p,
+            Err(e) => {
+                it.status = format!("跳过：无法解析路径（{e}）");
+                report.skipped.push(format!("{}：无法解析路径", path.display()));
+                items.push(it);
+                continue;
+            }
+        };
+        if !canonical_roots.iter().any(|r| canonical_path.starts_with(r)) {
+            it.status = "跳过：越出批准扫描根".into();
+            report.skipped.push(format!("{}：越界，拒绝", path.display()));
+            items.push(it);
+            continue;
+        }
+        if crate::scan::is_protected_root(&canonical_path) {
+            it.status = "跳过：受保护路径".into();
+            report.skipped.push(format!("{}：受保护路径", path.display()));
             items.push(it);
             continue;
         }

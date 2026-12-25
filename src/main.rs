@@ -3922,6 +3922,37 @@ mod tests {
     }
 
     #[test]
+    fn executor_rejects_dotdot_escape_and_protected_targets() {
+        let base = std::env::temp_dir().join(format!("ns-clean-escape-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("root");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("a.txt"), b"a").unwrap();
+        let escape = root.join("..").join("outside").join("a.txt");
+        let report = executor::execute(
+            &[(escape, 1, "测试".into())],
+            std::slice::from_ref(&root),
+            &std::collections::HashSet::new(),
+        );
+        assert!(outside.join("a.txt").exists(), "含 .. 的越界目标不得删除");
+        assert!(report.items[0].status.contains("越出批准扫描根"));
+
+        let docs = root.join("Documents");
+        std::fs::create_dir_all(&docs).unwrap();
+        std::fs::write(docs.join("secret.txt"), b"secret").unwrap();
+        let report = executor::execute(
+            &[(docs.join("secret.txt"), 6, "测试".into())],
+            std::slice::from_ref(&root),
+            &std::collections::HashSet::new(),
+        );
+        assert!(docs.join("secret.txt").exists(), "受保护路径即使位于扫描根内也不得删除");
+        assert!(report.items[0].status.contains("受保护"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn executor_keeps_scan_root_and_removes_empty_subdir() {
         let base = std::env::temp_dir().join(format!("ns-clean-rootkeep-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
