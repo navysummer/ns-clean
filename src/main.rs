@@ -123,6 +123,7 @@ struct CleanApp {
     focused_field: Option<TextField>,
     focus_subs: Vec<Subscription>,
     initial_focus_done: bool,
+    needs_root_focus: bool,
     cursor_visible: bool,
     scope_only: bool,
     show_about: bool,
@@ -208,6 +209,7 @@ impl CleanApp {
             focused_field: None,
             focus_subs: Vec::new(),
             initial_focus_done: false,
+            needs_root_focus: false,
             cursor_visible: true,
             scope_only: cfg.scope_only,
             show_about: false,
@@ -1018,6 +1020,7 @@ impl CleanApp {
         self.ai_clean_loading = false;
         self.ai_clean_review.clear();
         self.status = "已取消清理，未做任何改动。".into();
+        self.needs_root_focus = true;
         cx.notify();
     }
 
@@ -1142,6 +1145,7 @@ impl CleanApp {
             changed = true;
         }
         if changed {
+            self.needs_root_focus = true;
             cx.notify();
         }
     }
@@ -1172,6 +1176,7 @@ impl CleanApp {
         }
         self.show_settings = false;
         self.focused_field = None;
+        self.needs_root_focus = true;
         cx.notify();
     }
 }
@@ -1914,10 +1919,11 @@ fn cursor_bar() -> Div {
 
 impl Render for CleanApp {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // 首次渲染把焦点交给根视图，保证启动后 Cmd/Ctrl 快捷键立即可用；
-        // 之后不再抢焦点，避免输入框刚聚焦就被根视图夺回。
-        if !self.initial_focus_done {
+        // 首次渲染或关闭弹层后把焦点交给根视图，保证 Cmd/Ctrl 快捷键可用；
+        // 输入框聚焦期间不抢焦点，避免刚聚焦就被根视图夺回。
+        if (!self.initial_focus_done || self.needs_root_focus) && self.focused_field.is_none() {
             self.initial_focus_done = true;
+            self.needs_root_focus = false;
             _window.focus(&self.root_focus, cx);
         }
         // 注册输入框焦点监听（只注册一次）：用于光标闪烁与快捷键判断。
@@ -4149,6 +4155,11 @@ mod ui_tests {
 
         click(cx, "btn-settings-close");
         assert!(!read(cx, &view, |a| a.show_settings));
+        // 关闭设置后焦点回到根视图，快捷键立即可用。
+        cx.simulate_keystrokes("cmd-,");
+        draw(cx);
+        assert!(read(cx, &view, |a| a.show_settings));
+        click(cx, "btn-settings-close");
 
         // Escape 关闭浮层。
         click(cx, "btn-about");
