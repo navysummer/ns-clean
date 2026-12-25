@@ -49,7 +49,7 @@ Rust + GPUI 的谨慎清理工具，支持 **macOS / Windows / Linux** 三平台
 
 ```bash
 cargo run --release   # 开发运行
-cargo test            # 42 个测试：纯逻辑 + 并行扫描 + 执行器真实文件系统回归 + GPUI 真实事件交互测试
+cargo test            # 43 个测试：纯逻辑 + 并行扫描 + 执行器真实文件系统回归 + GPUI 真实事件交互测试
 cargo clippy --all-targets  # 零警告
 cargo build --release # 产物 target/release/ns-clean
 ```
