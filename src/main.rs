@@ -292,17 +292,52 @@ impl CleanApp {
 
     fn parse_custom_dirs(text: &str) -> Vec<PathBuf> {
         let mut out: Vec<PathBuf> = Vec::new();
-        for raw in text.split([',', ';', '\n', '\r']) {
-            let part = raw.trim();
-            if part.is_empty() {
+        let mut cur = String::new();
+        let mut quote: Option<char> = None;
+        let push = |cur: &mut String, out: &mut Vec<PathBuf>| {
+            let part = cur.trim();
+            if !part.is_empty() {
+                let pb = Self::expand_user_path(part);
+                if !out.iter().any(|p| p == &pb) {
+                    out.push(pb);
+                }
+            }
+            cur.clear();
+        };
+        for ch in text.chars() {
+            if let Some(q) = quote {
+                if ch == q {
+                    quote = None;
+                } else {
+                    cur.push(ch);
+                }
                 continue;
             }
-            let pb = Self::expand_user_path(part);
-            if !out.iter().any(|p| p == &pb) {
-                out.push(pb);
+            if cur.trim().is_empty() && (ch == '"' || ch == '\'') {
+                quote = Some(ch);
+            } else if matches!(ch, ',' | ';' | '\n' | '\r') {
+                push(&mut cur, &mut out);
+            } else {
+                cur.push(ch);
             }
         }
+        push(&mut cur, &mut out);
         out
+    }
+
+    fn format_custom_dirs(paths: &[PathBuf]) -> String {
+        paths
+            .iter()
+            .map(|p| {
+                let s = p.display().to_string();
+                if s.contains([',', ';', '\n', '\r']) {
+                    format!("\"{s}\"")
+                } else {
+                    s
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 
     fn field_text_mut(&mut self, field: TextField) -> (&mut String, &mut usize) {
@@ -889,11 +924,7 @@ impl CleanApp {
                             added += 1;
                         }
                     }
-                    app.custom_dir_text = existing
-                        .iter()
-                        .map(|p| p.display().to_string())
-                        .collect::<Vec<_>>()
-                        .join(", ");
+                    app.custom_dir_text = CleanApp::format_custom_dirs(&existing);
                     app.dir_cursor = app.custom_dir_text.chars().count();
                     app.dir_error = false;
                     app.scope_only = true;
@@ -3622,6 +3653,22 @@ mod tests {
     fn parse_custom_dirs_expands_tilde_and_strips_quotes() {
         let dirs = CleanApp::parse_custom_dirs("\"/tmp/a b\", '/tmp/c'");
         assert_eq!(dirs, vec![PB::from("/tmp/a b"), PB::from("/tmp/c")]);
+        // 引号内的逗号/分号不拆分；未加引号的撇号不误判为引号。
+        let dirs = CleanApp::parse_custom_dirs("\"/tmp/a,b\", /tmp/c; '/tmp/d e'");
+        assert_eq!(
+            dirs,
+            vec![PB::from("/tmp/a,b"), PB::from("/tmp/c"), PB::from("/tmp/d e")]
+        );
+        assert_eq!(
+            CleanApp::parse_custom_dirs("/tmp/O'Brien"),
+            vec![PB::from("/tmp/O'Brien")]
+        );
+        let formatted = CleanApp::format_custom_dirs(&[PB::from("/tmp/a,b"), PB::from("/tmp/c")]);
+        assert_eq!(formatted, "\"/tmp/a,b\", /tmp/c");
+        assert_eq!(
+            CleanApp::parse_custom_dirs(&formatted),
+            vec![PB::from("/tmp/a,b"), PB::from("/tmp/c")]
+        );
         if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
             let dirs = CleanApp::parse_custom_dirs("~/Downloads, ~");
             assert_eq!(dirs, vec![PB::from(home.clone()).join("Downloads"), PB::from(home)]);
