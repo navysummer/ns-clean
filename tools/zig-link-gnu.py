@@ -19,7 +19,7 @@ import os
 import subprocess
 import sys
 
-ZIG = "/usr/local/zig/zig"
+ZIG = os.environ.get("ZIG") or ("/usr/local/zig/zig" if os.path.exists("/usr/local/zig/zig") else "zig")
 TARGET = "x86_64-linux-gnu"
 
 # Optional first arg: zig target query (e.g. x86_64-linux-musl). When

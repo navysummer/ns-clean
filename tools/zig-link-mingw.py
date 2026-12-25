@@ -9,7 +9,7 @@ system import libraries automatically, and drop the redundant explicit
 """
 import os, subprocess, sys
 
-ZIG = "/usr/local/zig/zig"
+ZIG = os.environ.get("ZIG") or ("/usr/local/zig/zig" if os.path.exists("/usr/local/zig/zig") else "zig")
 TARGET = "x86_64-windows-gnu"
 
 if len(sys.argv) > 1 and sys.argv[1].startswith(("x86_64-", "i686-", "aarch64-")):

@@ -1,0 +1,209 @@
+name: Build & Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: build-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  ZIG_VERSION: 0.17.1
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}-${{ matrix.arch }} (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # macOS：Apple Silicon 与 Intel 原生构建。
+          # macOS 已不支持 32 位 x86 / ARM32，Rust 也无对应标准库目标。
+          - os: macos-15-intel
+            platform: macos
+            arch: x86_64
+            target: x86_64-apple-darwin
+          - os: macos-15
+            platform: macos
+            arch: arm64
+            target: aarch64-apple-darwin
+
+          # Windows：x64 / x86 在 windows-latest 构建，ARM64 在原生 ARM runner 构建。
+          # Windows ARM32（thumbv7a-pc-windows-msvc）没有 rustup 标准库，暂不构建。
+          - os: windows-latest
+            platform: windows
+            arch: x86_64
+            target: x86_64-pc-windows-msvc
+          - os: windows-latest
+            platform: windows
+            arch: x86
+            target: i686-pc-windows-msvc
+          - os: windows-11-arm
+            platform: windows
+            arch: arm64
+            target: aarch64-pc-windows-msvc
+
+          # Linux：x86_64 / ARM64 / ARM32 产出静态 musl 包，x86 产出 glibc 包。
+          - os: ubuntu-latest
+            platform: linux
+            arch: x86_64
+            target: x86_64-unknown-linux-musl
+          - os: ubuntu-latest
+            platform: linux
+            arch: x86
+            target: i686-unknown-linux-gnu
+          - os: ubuntu-latest
+            platform: linux
+            arch: arm32
+            target: armv7-unknown-linux-musleabihf
+          - os: ubuntu-latest
+            platform: linux
+            arch: arm64
+            target: aarch64-unknown-linux-musl
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Install Zig (Linux cross builds)
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          zig_dir="$RUNNER_TEMP/zig"
+          mkdir -p "$zig_dir"
+          curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-x86_64-linux-${ZIG_VERSION}.tar.xz" -o "$RUNNER_TEMP/zig.tar.xz"
+          tar -xJf "$RUNNER_TEMP/zig.tar.xz" -C "$zig_dir" --strip-components=1
+          echo "$zig_dir" >> "$GITHUB_PATH"
+          echo "ZIG=$zig_dir/zig" >> "$GITHUB_ENV"
+          "$zig_dir/zig" version
+
+      - name: Locate fxc.exe (Windows shaders)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+          $candidates = @()
+          if (Test-Path $kits) {
+            $candidates = Get-ChildItem $kits -Recurse -Filter fxc.exe -ErrorAction SilentlyContinue
+          }
+          $fxc = $candidates | Where-Object { $_.FullName -match '\\(x64|x86)\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $fxc) { $fxc = $candidates | Select-Object -First 1 }
+          if ($fxc) {
+            "GPUI_FXC_PATH=$($fxc.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            Write-Host "Using fxc: $($fxc.FullName)"
+          } else {
+            Write-Host "fxc.exe not found; gpui build script will search automatically"
+          }
+
+      - name: Compute version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            version="${GITHUB_REF_NAME#v}"
+            artifact_version="${GITHUB_REF_NAME}"
+          else
+            short_sha="${GITHUB_SHA::7}"
+            version="0.0.0-main-${short_sha}"
+            artifact_version="main-${short_sha}"
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "artifact_version=${artifact_version}" >> "$GITHUB_OUTPUT"
+          echo "Building version ${version} (artifact ${artifact_version})"
+
+      - name: Build release
+        shell: bash
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Package (Unix)
+        if: matrix.platform != 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="ns-clean-${{ steps.version.outputs.artifact_version }}-${{ matrix.platform }}-${{ matrix.arch }}"
+          mkdir -p "dist/$name"
+          cp "target/${{ matrix.target }}/release/ns-clean" "dist/$name/ns-clean"
+          cp README.md LICENSE "dist/$name/"
+          tar -czf "dist/$name.tar.gz" -C dist "$name"
+          ls -lh "dist/$name.tar.gz"
+
+      - name: Package (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $name = "ns-clean-${{ steps.version.outputs.artifact_version }}-${{ matrix.platform }}-${{ matrix.arch }}"
+          New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/ns-clean.exe" "dist/$name/ns-clean.exe"
+          Copy-Item -Path README.md, LICENSE -Destination "dist/$name/"
+          Compress-Archive -Path "dist/$name" -DestinationPath "dist/$name.zip" -Force
+          Get-Item "dist/$name.zip" | Format-List Name, Length
+
+      - name: Upload build artifact (Unix)
+        if: matrix.platform != 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ns-clean-${{ steps.version.outputs.artifact_version }}-${{ matrix.platform }}-${{ matrix.arch }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build artifact (Windows)
+        if: matrix.platform == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ns-clean-${{ steps.version.outputs.artifact_version }}-${{ matrix.platform }}-${{ matrix.arch }}
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh dist
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: 清痕 ${{ github.ref_name }}
+          generate_release_notes: true
+          files: dist/*
+          fail_on_unmatched_files: true

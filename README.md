@@ -70,9 +70,9 @@ cargo run --features visual-test -- --visual-capture
 `gpui_platform_windows`。公共 `gpui` 关闭默认 features，避免为非目标平台启用 `wayland/x11/windows-manifest`。
 非目标平台的 crate 不会进入依赖树（可用 `cargo tree --target <t> -i <crate>` 验证）。
 
-## 交叉构建（在 macOS 上为 Windows / Linux 出包）
+## 交叉构建（在 macOS / Linux 上为 Windows / Linux 出包）
 
-依赖 `tools/zig-rc`、`tools/zig-cc`（均需 `/usr/local/zig/zig`）：
+依赖 `tools/zig-rc`、`tools/zig-cc` 等脚本；脚本优先使用 `ZIG` 环境变量，其次 `/usr/local/zig/zig`，否则使用 `PATH` 中的 `zig`（CI 安装 Zig 0.17.1）：
 
 - **Windows MSVC / GNU**：`embed-resource` 需要资源编译器。用 `tools/zig-rc` 冒充 `llvm-rc`，
   并设置 `RC_<target>` 环境变量指向它。MSVC 目标还需 `+crt-static`（见 `.cargo/config.toml`）以静态链接 CRT、
@@ -80,6 +80,8 @@ cargo run --features visual-test -- --visual-capture
   ```bash
   RC_x86_64_pc_windows_msvc=$PWD/tools/zig-rc cargo build --target x86_64-pc-windows-msvc
   ```
+  Windows GNU 交叉 release 需显式导出 `GPUI_SHADERS_DIR=$PWD/tools/shaders-out`（`.cargo/config.toml`
+  不再写死本机绝对路径；Windows 原生 MSVC 构建会自动调用 `fxc.exe`，无需该变量）。
 - **Linux（glibc / musl）**：`tools/zig-cc` 把 cargo 的 target triple 翻译为 zig 的 target query，
   同时用于 `CC_<target>` 与 `CXX_<target>`（`freetype-sys` 需 C++ 编译）；`RUST_FONTCONFIG_DLOPEN=1`
   让 `yeslogic-fontconfig-sys` 走 dlopen、跳过 pkg-config 交叉检测。
@@ -179,6 +181,32 @@ cargo build --release --target x86_64-pc-windows-gnu
 fxc；或在任何能跑 Linux dxc 的环境用 `tools/build-d3d11-shaders.sh` 生成有效
 .cso。本机 podman 镜像无法稳定运行 dxc（动态链接器段错误），故仅见上述
 兜底链路。
+
+## GitHub Actions 构建与发布
+
+工作流：`.github/workflows/build-release.yml`
+
+- **触发条件**：仅 `main` 分支 push 与 `v*` tag push 触发构建；其他分支不构建。
+- **构建矩阵**（9 个平台/架构组合）：
+
+  | 平台 | 架构 | 目标三元组 | Runner |
+  | --- | --- | --- | --- |
+  | macOS | x86_64 | `x86_64-apple-darwin` | `macos-15-intel` |
+  | macOS | arm64 | `aarch64-apple-darwin` | `macos-15` |
+  | Windows | x86 | `i686-pc-windows-msvc` | `windows-latest` |
+  | Windows | x86_64 | `x86_64-pc-windows-msvc` | `windows-latest` |
+  | Windows | arm64 | `aarch64-pc-windows-msvc` | `windows-11-arm` |
+  | Linux | x86 | `i686-unknown-linux-gnu` | `ubuntu-latest` |
+  | Linux | x86_64 | `x86_64-unknown-linux-musl` | `ubuntu-latest` |
+  | Linux | arm32 | `armv7-unknown-linux-musleabihf` | `ubuntu-latest` |
+  | Linux | arm64 | `aarch64-unknown-linux-musl` | `ubuntu-latest` |
+
+  > macOS 已不支持 32 位 x86 / ARM32，Rust 也没有对应标准库目标；Windows ARM32
+  > （`thumbv7a-pc-windows-msvc`）没有 rustup 标准库，因此这三个组合不在矩阵中。
+- **产物命名**：`ns-clean-<版本>-<平台>-<架构>.tar.gz`（macOS / Linux）或 `.zip`（Windows），包内含可执行文件、`README.md`、`LICENSE`；tag 构建的 `<版本>` 即 tag 名（如 `v0.0.1`）。
+- **main 分支**：版本为 `0.0.0-main-<短 SHA>`，产物上传为 GitHub Actions artifact，不创建 Release。
+- **tag 发布**：推送 `v0.0.1` 这类 tag 时，构建全部矩阵后创建同名 GitHub Release（名称 `清痕 v0.0.1`），并把全部平台/架构产物（如 `ns-clean-v0.0.1-macos-arm64.tar.gz`）上传到该 Release。
+- **构建方式**：macOS 原生构建；Windows 原生 MSVC 构建（自动定位 `fxc.exe` 编译 D3D11 着色器）；Linux 在 `ubuntu-latest` 安装 Zig 0.17.1 交叉构建各架构。
 
 ## 已知边界
 

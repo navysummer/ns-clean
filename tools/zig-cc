@@ -1,6 +1,6 @@
 #!/bin/sh
 # 交叉 C/C++ 编译器 wrapper：把 cargo 的 target triple 翻译为 zig 的 target query，
-# 供在 macOS 上交叉 check/build Linux 目标（wayland-backend 的 log_shim.c、
+# 供在 macOS / Linux CI 上交叉 check/build Linux 目标（wayland-backend 的 log_shim.c、
 # freetype-sys 的内置 C++ 源码等 build script）使用。
 #
 # 用法：
@@ -40,4 +40,8 @@ IFS='
 set -- $new
 IFS=$old_ifs
 set +f
-exec /usr/local/zig/zig cc "$@"
+ZIG_BIN="${ZIG:-}"
+if [ -z "$ZIG_BIN" ]; then
+  if [ -x /usr/local/zig/zig ]; then ZIG_BIN=/usr/local/zig/zig; else ZIG_BIN=zig; fi
+fi
+exec "$ZIG_BIN" cc "$@"

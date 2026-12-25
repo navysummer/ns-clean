@@ -15,7 +15,8 @@ rustflags = ["-C", "target-feature=+crt-static"]
 # 符号解析，产物为完全静态 ELF（statically linked），运行时不依赖目标系统的
 # libc / libxkbcommon / libxcb / libXau / libunwind。
 #
-# 使用前提：/usr/local/zig/zig 存在。xkbcommon-sys（vendored）已把
+# 使用前提：ZIG 环境变量指向 zig，或 PATH 中存在 zig（本机默认 /usr/local/zig/zig）。
+# xkbcommon-sys（vendored）已把
 # libxkbcommon 1.7.0 + libxcb 1.17.0 + libXau 1.0.11 静态编译进产物。
 [target.x86_64-unknown-linux-musl]
 linker = "tools/zig-link-musl"
@@ -41,34 +42,33 @@ linker = "tools/zig-link-musl-armv7"
 
 # --- 交叉构建环境（任意目标） ---
 [env]
-GPUI_SHADERS_DIR = "/Users/navy/Desktop/other/ns-clean/tools/shaders-out"
-CC_aarch64_unknown_linux_musl = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
-CXX_aarch64_unknown_linux_musl = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
-AR_aarch64_unknown_linux_musl = "/Users/navy/Desktop/other/ns-clean/tools/zig-ar"
-CC_armv7_unknown_linux_musleabihf = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
-CXX_armv7_unknown_linux_musleabihf = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
-AR_armv7_unknown_linux_musleabihf = "/Users/navy/Desktop/other/ns-clean/tools/zig-ar"
-CC_x86_64_unknown_linux_musl = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
-CXX_x86_64_unknown_linux_musl = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
-AR_x86_64_unknown_linux_musl = "/Users/navy/Desktop/other/ns-clean/tools/zig-ar"
+CC_aarch64_unknown_linux_musl = { value = "tools/zig-cc", relative = true }
+CXX_aarch64_unknown_linux_musl = { value = "tools/zig-cc", relative = true }
+AR_aarch64_unknown_linux_musl = { value = "tools/zig-ar", relative = true }
+CC_armv7_unknown_linux_musleabihf = { value = "tools/zig-cc", relative = true }
+CXX_armv7_unknown_linux_musleabihf = { value = "tools/zig-cc", relative = true }
+AR_armv7_unknown_linux_musleabihf = { value = "tools/zig-ar", relative = true }
+CC_x86_64_unknown_linux_musl = { value = "tools/zig-cc", relative = true }
+CXX_x86_64_unknown_linux_musl = { value = "tools/zig-cc", relative = true }
+AR_x86_64_unknown_linux_musl = { value = "tools/zig-ar", relative = true }
 RUST_FONTCONFIG_DLOPEN = "1"
-CC_x86_64_unknown_linux_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
-CXX_x86_64_unknown_linux_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
-AR_x86_64_unknown_linux_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-ar"
-CC_aarch64_unknown_linux_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
-CXX_aarch64_unknown_linux_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
-AR_aarch64_unknown_linux_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-ar"
-CC_armv7_unknown_linux_gnueabihf = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
-CXX_armv7_unknown_linux_gnueabihf = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
-AR_armv7_unknown_linux_gnueabihf = "/Users/navy/Desktop/other/ns-clean/tools/zig-ar"
-CC_i686_unknown_linux_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
-CXX_i686_unknown_linux_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
-AR_i686_unknown_linux_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-ar"
-CC_x86_64_pc_windows_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
-CXX_x86_64_pc_windows_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
-AR_x86_64_pc_windows_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-ar"
-DLLTOOL_x86_64_pc_windows_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-dlltool"
-RC_x86_64_pc_windows_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-rc"
+CC_x86_64_unknown_linux_gnu = { value = "tools/zig-cc", relative = true }
+CXX_x86_64_unknown_linux_gnu = { value = "tools/zig-cc", relative = true }
+AR_x86_64_unknown_linux_gnu = { value = "tools/zig-ar", relative = true }
+CC_aarch64_unknown_linux_gnu = { value = "tools/zig-cc", relative = true }
+CXX_aarch64_unknown_linux_gnu = { value = "tools/zig-cc", relative = true }
+AR_aarch64_unknown_linux_gnu = { value = "tools/zig-ar", relative = true }
+CC_armv7_unknown_linux_gnueabihf = { value = "tools/zig-cc", relative = true }
+CXX_armv7_unknown_linux_gnueabihf = { value = "tools/zig-cc", relative = true }
+AR_armv7_unknown_linux_gnueabihf = { value = "tools/zig-ar", relative = true }
+CC_i686_unknown_linux_gnu = { value = "tools/zig-cc", relative = true }
+CXX_i686_unknown_linux_gnu = { value = "tools/zig-cc", relative = true }
+AR_i686_unknown_linux_gnu = { value = "tools/zig-ar", relative = true }
+CC_x86_64_pc_windows_gnu = { value = "tools/zig-cc", relative = true }
+CXX_x86_64_pc_windows_gnu = { value = "tools/zig-cc", relative = true }
+AR_x86_64_pc_windows_gnu = { value = "tools/zig-ar", relative = true }
+DLLTOOL_x86_64_pc_windows_gnu = { value = "tools/zig-dlltool", relative = true }
+RC_x86_64_pc_windows_gnu = { value = "tools/zig-rc", relative = true }
 
 # --- Linux glibc 各架构目标：zig 驱动动态链接 ---
 [target.x86_64-unknown-linux-gnu]
@@ -82,4 +82,4 @@ linker = "tools/zig-link-gnu-i686"
 
 # --- Windows GNU：指定 zig dlltool（生成 import lib）与 zig 链接器 ---
 [target.x86_64-pc-windows-gnu]
-rustflags = ["-C", "target-feature=+crt-static", "-C", "linker=/Users/navy/Desktop/other/ns-clean/tools/zig-link-mingw", "-C", "dlltool=/Users/navy/Desktop/other/ns-clean/tools/zig-dlltool"]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "linker=tools/zig-link-mingw", "-C", "dlltool=tools/zig-dlltool"]

@@ -18,4 +18,8 @@ for arg in "$@"; do
             ;;
     esac
 done
-exec "${ZIG:-/usr/local/zig/zig}" rc "$@"
+ZIG_BIN="${ZIG:-}"
+if [ -z "$ZIG_BIN" ]; then
+  if [ -x /usr/local/zig/zig ]; then ZIG_BIN=/usr/local/zig/zig; else ZIG_BIN=zig; fi
+fi
+exec "$ZIG_BIN" rc "$@"

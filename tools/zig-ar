@@ -5,4 +5,8 @@
 #
 # cc-rs invokes `ar` with forms like `crs out.a objs...` / `-crs` / `rc`.
 # zig ar accepts these verbatim.
-exec /usr/local/zig/zig ar "$@"
+ZIG_BIN="${ZIG:-}"
+if [ -z "$ZIG_BIN" ]; then
+  if [ -x /usr/local/zig/zig ]; then ZIG_BIN=/usr/local/zig/zig; else ZIG_BIN=zig; fi
+fi
+exec "$ZIG_BIN" ar "$@"
