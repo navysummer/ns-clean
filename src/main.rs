@@ -4271,8 +4271,14 @@ mod ui_tests {
         cx.simulate_click(modal.center(), Modifiers::default());
         draw(cx);
         assert!(read(cx, &view, |a| a.show_about), "点击弹层内容不应关闭");
-        click(cx, "btn-about-close");
-        assert!(!read(cx, &view, |a| a.show_about));
+        cx.simulate_keystrokes("cmd-,");
+        draw(cx);
+        assert!(
+            read(cx, &view, |a| a.show_settings && !a.show_about),
+            "Cmd/Ctrl+, 应从介绍切换到设置"
+        );
+        click(cx, "btn-settings-close");
+        assert!(!read(cx, &view, |a| a.show_settings));
 
         // 设置弹层：切换标签、输入 Base URL、光标移动/退格、粘贴 API Key、显示切换、接口格式。
         click(cx, "btn-settings");
