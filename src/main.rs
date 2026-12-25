@@ -4308,6 +4308,10 @@ mod ui_tests {
         assert!(read(cx, &view, |a| a.batch_line.contains("处理 1 项")));
         assert!(read(cx, &view, |a| a.manifest_line.contains("清单已保存")));
         assert_eq!(read(cx, &view, |a| a.candidates.len()), 2);
+        assert!(
+            !read(cx, &view, |a| a.expanded.is_empty()),
+            "清理后应按路径保留树的展开状态"
+        );
 
         // 复扫：剩余 2 项。
         click(cx, "btn-rescan");
