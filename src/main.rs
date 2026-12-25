@@ -4646,6 +4646,41 @@ mod ui_tests {
     }
 
     #[gpui::test]
+    fn ui_clean_removes_empty_subdir_but_keeps_root(cx: &mut TestAppContext) {
+        let base = fixture("clean-empty-dir");
+        let sub = base.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join("a.log"), b"a").unwrap();
+        let (view, cx) = new_app(cx);
+        type_text(cx, "dir-input", &base.display().to_string());
+        click(cx, "btn-scan");
+        cx.run_until_parked();
+        draw(cx);
+        assert_eq!(read(cx, &view, |a| a.candidates.len()), 1);
+
+        click(cx, "btn-expand-all");
+        let a_id = read(cx, &view, |a| {
+            tree::flatten_with_selection(&a.roots, &a.expanded, &a.selection)
+                .into_iter()
+                .find(|r| r.name == "a.log")
+                .map(|r| r.id)
+                .unwrap()
+        });
+        click(cx, leak(format!("chk-{a_id}")));
+        click(cx, "btn-clean");
+        click(cx, "btn-exec");
+        cx.run_until_parked();
+        draw(cx);
+        assert!(read(cx, &view, |a| matches!(a.phase, Phase::Done)));
+        assert!(!sub.exists(), "清空后的候选子目录应被删除");
+        assert!(base.exists(), "扫描根目录不得删除");
+        assert!(read(cx, &view, |a| a.candidates.is_empty()));
+        assert!(read(cx, &view, |a| a.batch_line.contains("删空目录 1 个")));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[gpui::test]
     fn ui_clean_failure_keeps_item_for_rescan(cx: &mut TestAppContext) {
         let base = fixture("clean-fail");
         std::fs::write(base.join("a.log"), b"a").unwrap();
