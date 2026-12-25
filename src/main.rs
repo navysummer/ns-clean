@@ -811,7 +811,7 @@ impl CleanApp {
     }
 
     fn start_scan(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.busy() || self.phase == Phase::Confirming {
+        if self.busy() || self.phase == Phase::Confirming || self.show_settings || self.show_about {
             return false;
         }
         if !self.validate_dirs() {
@@ -961,7 +961,7 @@ impl CleanApp {
     }
 
     fn pick_dir(&mut self, cx: &mut Context<Self>) {
-        if self.busy() || self.phase == Phase::Confirming {
+        if self.busy() || self.phase == Phase::Confirming || self.show_settings || self.show_about {
             return;
         }
         let rx = cx.prompt_for_paths(PathPromptOptions {
@@ -3470,6 +3470,29 @@ impl Render for CleanApp {
                     }
                     return;
                 }
+                if this.model_dropdown_open {
+                    match key {
+                        "up" | "down" if !this.llm_models.is_empty() => {
+                            let len = this.llm_models.len();
+                            let cur = this
+                                .llm_models
+                                .iter()
+                                .position(|m| m == &this.llm_model_id)
+                                .unwrap_or(0);
+                            let next = if key == "down" { (cur + 1) % len } else { (cur + len - 1) % len };
+                            this.llm_model_id = this.llm_models[next].clone();
+                            this.settings_save_note.clear();
+                            cx.notify();
+                            return;
+                        }
+                        "enter" | "return" => {
+                            this.model_dropdown_open = false;
+                            cx.notify();
+                            return;
+                        }
+                        _ => {}
+                    }
+                }
                 if (mods.platform || mods.control) && key == "r" {
                     this.rescan(cx);
                 } else if (mods.platform || mods.control) && key == "o" {
@@ -4580,6 +4603,40 @@ mod ui_tests {
         click(cx, "tab-llm");
         let off = read(cx, &view, |a| a.settings_scroll.offset());
         assert_eq!(off.y, px(0.0), "切换标签后应回到顶部");
+
+        // 下拉打开时支持方向键切换、Enter 确认；设置打开时后台快捷键不触发扫描/选目录。
+        cx.update(|_, cx| {
+            view.update(cx, |app, cx| {
+                app.llm_models = vec!["m1".into(), "m2".into(), "m3".into()];
+                app.llm_model_id = "m1".into();
+                app.model_dropdown_open = true;
+                cx.notify();
+            });
+        });
+        draw(cx);
+        cx.simulate_keystrokes("down");
+        draw(cx);
+        assert_eq!(read(cx, &view, |a| a.llm_model_id.clone()), "m2");
+        cx.simulate_keystrokes("down down");
+        draw(cx);
+        assert_eq!(read(cx, &view, |a| a.llm_model_id.clone()), "m1", "方向键应循环选择");
+        cx.simulate_keystrokes("up");
+        draw(cx);
+        assert_eq!(read(cx, &view, |a| a.llm_model_id.clone()), "m3");
+        cx.simulate_keystrokes("enter");
+        draw(cx);
+        assert!(!read(cx, &view, |a| a.model_dropdown_open), "Enter 应确认并收起下拉");
+        assert!(read(cx, &view, |a| a.show_settings));
+
+        cx.simulate_keystrokes("cmd-r");
+        draw(cx);
+        assert!(
+            read(cx, &view, |a| matches!(a.phase, Phase::Idle)),
+            "设置弹层打开时 Cmd/Ctrl+R 不应在背后扫描"
+        );
+        cx.simulate_keystrokes("cmd-o");
+        draw(cx);
+        assert!(!cx.did_prompt_for_paths(), "设置弹层打开时 Cmd/Ctrl+O 不应弹出目录选择器");
     }
 
     #[gpui::test]
