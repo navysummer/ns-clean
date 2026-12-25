@@ -1,0 +1,4 @@
+#!/bin/sh
+# Linker wrapper for static musl Linux cross-builds (no system runtime).
+# See tools/zig-link-musl.py for the flag filtering logic.
+exec python3 "$(dirname "$0")/zig-link-musl.py" "$@"

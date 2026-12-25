@@ -1,0 +1,12 @@
+[package]
+name = "xkbcommon-sys"
+version = "0.1.0"
+edition = "2021"
+description = "Static libxkbcommon + libxcb + libXau for fully self-contained Linux cross builds (no system dev packages)"
+license = "MIT"
+
+[dependencies]
+libc = "0.2"
+
+[build-dependencies]
+cc = "1"

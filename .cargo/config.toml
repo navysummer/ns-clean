@@ -1,0 +1,85 @@
+# 构建配置：按目标平台声明静态运行时，避免产物依赖系统运行时。
+#
+# Windows：+crt-static 让 MSVC/MinGW 链接静态 CRT（不依赖 vcruntime140.dll /
+# msvcp140.dll 等 VC++ 运行库）。产物在 Windows 上双击即可运行。
+# 注意：静态 CRT 库（libcmt.lib 等）需构建机有 Visual Studio / Build Tools；
+# 在 macOS 上交叉 `cargo check`（不链接）不受影响。
+[target.'cfg(target_os = "windows")']
+rustflags = ["-C", "target-feature=+crt-static"]
+
+# Linux musl 目标默认即静态链接（libc.a 等），无需额外标志；glibc 目标保持动态
+# （需目标系统提供 libc/libxkbcommon 等），如需完全静态可改用 musl 三元组。
+
+# --- Linux musl 静态链接 ---
+# 用 `zig cc` 驱动最终链接（替代 rustc 的 lld），并让 zig 提供静态 CRT 与
+# 符号解析，产物为完全静态 ELF（statically linked），运行时不依赖目标系统的
+# libc / libxkbcommon / libxcb / libXau / libunwind。
+#
+# 使用前提：/usr/local/zig/zig 存在。xkbcommon-sys（vendored）已把
+# libxkbcommon 1.7.0 + libxcb 1.17.0 + libXau 1.0.11 静态编译进产物。
+[target.x86_64-unknown-linux-musl]
+linker = "tools/zig-link-musl"
+
+
+# --- Linux musl 各架构目标：zig 驱动链接 + zig 编译/归档 ---
+# linker 用 tools/zig-link-musl-<arch>（把 zig target query 传给
+# tools/zig-link-musl.py），CC/CXX/AR 用 tools/zig-cc / tools/zig-ar。
+# RUST_FONTCONFIG_DLOPEN=1：fontconfig 走 dlopen，交叉构建无需 pkg-config
+# 或系统 fontconfig 头。
+[target.aarch64-unknown-linux-musl]
+linker = "tools/zig-link-musl-aarch64"
+[target.armv7-unknown-linux-musleabihf]
+linker = "tools/zig-link-musl-armv7"
+
+# --- 全局交叉构建环境（对任意目标生效） ---
+# cc-rs 读取 CC_<TARGET>（target 三连字面，含连字符转下划线）。三个 musl
+# 目标的变量全部声明；非匹配目标时该变量不会被 cc-rs 使用，无副作用。
+# tools/zig-cc 生成 GNU 格式 .o，tools/zig-ar 生成 GNU 格式 .a（否则 macOS
+# 系统 ar 产 BSD 归档，zig 链接器报 linker_messages 警告）。
+# RUST_FONTCONFIG_DLOPEN=1：fontconfig 走 dlopen，交叉构建无需 pkg-config
+# 或系统 fontconfig 头。
+
+# --- 交叉构建环境（任意目标） ---
+[env]
+GPUI_SHADERS_DIR = "/Users/navy/Desktop/other/ns-clean/tools/shaders-out"
+CC_aarch64_unknown_linux_musl = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
+CXX_aarch64_unknown_linux_musl = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
+AR_aarch64_unknown_linux_musl = "/Users/navy/Desktop/other/ns-clean/tools/zig-ar"
+CC_armv7_unknown_linux_musleabihf = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
+CXX_armv7_unknown_linux_musleabihf = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
+AR_armv7_unknown_linux_musleabihf = "/Users/navy/Desktop/other/ns-clean/tools/zig-ar"
+CC_x86_64_unknown_linux_musl = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
+CXX_x86_64_unknown_linux_musl = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
+AR_x86_64_unknown_linux_musl = "/Users/navy/Desktop/other/ns-clean/tools/zig-ar"
+RUST_FONTCONFIG_DLOPEN = "1"
+CC_x86_64_unknown_linux_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
+CXX_x86_64_unknown_linux_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
+AR_x86_64_unknown_linux_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-ar"
+CC_aarch64_unknown_linux_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
+CXX_aarch64_unknown_linux_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
+AR_aarch64_unknown_linux_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-ar"
+CC_armv7_unknown_linux_gnueabihf = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
+CXX_armv7_unknown_linux_gnueabihf = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
+AR_armv7_unknown_linux_gnueabihf = "/Users/navy/Desktop/other/ns-clean/tools/zig-ar"
+CC_i686_unknown_linux_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
+CXX_i686_unknown_linux_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
+AR_i686_unknown_linux_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-ar"
+CC_x86_64_pc_windows_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
+CXX_x86_64_pc_windows_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-cc"
+AR_x86_64_pc_windows_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-ar"
+DLLTOOL_x86_64_pc_windows_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-dlltool"
+RC_x86_64_pc_windows_gnu = "/Users/navy/Desktop/other/ns-clean/tools/zig-rc"
+
+# --- Linux glibc 各架构目标：zig 驱动动态链接 ---
+[target.x86_64-unknown-linux-gnu]
+linker = "tools/zig-link-gnu"
+[target.aarch64-unknown-linux-gnu]
+linker = "tools/zig-link-gnu-aarch64"
+[target.armv7-unknown-linux-gnueabihf]
+linker = "tools/zig-link-gnu-armv7"
+[target.i686-unknown-linux-gnu]
+linker = "tools/zig-link-gnu-i686"
+
+# --- Windows GNU：指定 zig dlltool（生成 import lib）与 zig 链接器 ---
+[target.x86_64-pc-windows-gnu]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "linker=/Users/navy/Desktop/other/ns-clean/tools/zig-link-mingw", "-C", "dlltool=/Users/navy/Desktop/other/ns-clean/tools/zig-dlltool"]

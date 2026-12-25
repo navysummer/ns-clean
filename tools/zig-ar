@@ -1,0 +1,8 @@
+#!/bin/sh
+# Archive wrapper for cross builds: use zig's LLVM ar (GNU archive format)
+# instead of the macOS system `ar` (BSD format with __.SYMDEF), so the final
+# linker (zig cc on a Linux target) can read the archives.
+#
+# cc-rs invokes `ar` with forms like `crs out.a objs...` / `-crs` / `rc`.
+# zig ar accepts these verbatim.
+exec /usr/local/zig/zig ar "$@"

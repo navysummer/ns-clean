@@ -1,0 +1,50 @@
+[package]
+name = "ns-clean"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = []
+# 仅用于离屏视觉验证：启用 GPUI 测试平台并捕获窗口截图。
+visual-test = ["gpui_platform/test-support", "dep:image"]
+
+# 公共依赖：关闭 gpui 默认 features，避免为非目标平台启用 wayland / x11 /
+# windows-manifest（后者会拉入 embed-resource 等 Windows 专用构建依赖）。
+[dependencies]
+gpui = { version = "=0.3.0", default-features = false }
+# 大模型 HTTP 客户端：rustls-tls 全平台可用，不依赖系统 OpenSSL/SSL 头文件。
+reqwest = { version = "=0.12", default-features = false, features = ["json", "rustls-tls"] }
+tokio = { version = "=1", features = ["macros", "rt-multi-thread", "sync", "net", "time"] }
+serde_json = "=1"
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+
+[dev-dependencies]
+# 仅测试构建启用 GPUI 测试平台（模拟点击/键盘/剪贴板/目录选择器）。
+gpui = { version = "=0.3.0", default-features = false, features = ["test-support"] }
+
+# --- macOS（Apple Silicon + Intel） ---
+# runtime_shaders: 无 Xcode（仅 CLT，缺 metal 编译器）时在运行时编译着色器，避免构建期失败
+# font-kit: 必须开启，否则 macOS 平台使用 NoopTextSystem，界面文字不会渲染
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["runtime_shaders", "font-kit"] }
+
+# --- Linux（x86_64 / aarch64 / x86 / armv7） ---
+# 仅启用 wgpu 的 X11 与 Wayland 后端；不引入 Apple 专用 runtime_shaders / font-kit 转发
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["x11", "wayland"] }
+
+# --- Windows（x86_64 / aarch64 / x86） ---
+# d3d11 渲染后端由 gpui_platform_windows 的默认 feature 启用
+[target.'cfg(target_os = "windows")'.dependencies]
+gpui_platform = { version = "=0.3.0", default-features = false }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_Shell"] }
+
+# --- 依赖补丁 ---
+# gpui_platform_linux 在 32 位 ARM（armv7）上把 X11 窗口 id（u64）直接传给
+# ashpd::WindowIdentifier::from_xid（参数为 c_ulong，32 位上为 u32）导致类型不匹配，
+# 本工程 vendor 修复：改为按 c_ulong 转换（64 位架构行为不变）。
+[patch.crates-io]
+gpui_platform_linux = { path = "vendor/gpui_platform_linux" }
+# xkbcommon 绑定默认硬链接系统 libxkbcommon/libxcb；改走本工程 vendored 静态库
+#（libxkbcommon 1.7.0 + libxcb 1.17.0 + libXau，cc 按目标编译），交叉构建零系统依赖。
+xkbcommon = { path = "vendor/xkbcommon" }

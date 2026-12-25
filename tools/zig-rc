@@ -1,0 +1,21 @@
+#!/bin/sh
+# 用 zig 自带的 `zig rc` 充当 llvm-rc，供非 Windows 宿主交叉构建 Windows 目标时
+# 通过 embed-resource 编译 gpui 的资源文件（manifest）。
+#
+# embed-resource 会先用 `-V /?` 探测编译器类型：首行需包含 "Resource Converter"，
+# 且输出中不能出现 "no-preprocess"（否则它会传 /no-preprocess，而 zig rc 不支持）。
+# 预处理步骤由 embed-resource 调用的 C 编译器（cc crate）完成。
+#
+# 用法：
+#   RC_x86_64_pc_windows_msvc="$PWD/tools/zig-rc" cargo build --target x86_64-pc-windows-msvc
+#   RC_aarch64_pc_windows_msvc="$PWD/tools/zig-rc" cargo build --target aarch64-pc-windows-msvc
+#   RC_i686_pc_windows_msvc="$PWD/tools/zig-rc" cargo build --target i686-pc-windows-msvc
+for arg in "$@"; do
+    case "$arg" in
+        '/?'|-V)
+            printf 'LLVM Resource Converter (zig rc)\n'
+            exit 0
+            ;;
+    esac
+done
+exec "${ZIG:-/usr/local/zig/zig}" rc "$@"

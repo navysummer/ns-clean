@@ -1,0 +1,5 @@
+#!/bin/sh
+# dlltool wrapper for Windows GNU cross builds: use zig's dlltool to generate
+# import libraries from .def files (the mingw import libraries under zig are
+# .def files, not .lib).
+exec /usr/local/zig/zig dlltool "$@"

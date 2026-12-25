@@ -1,0 +1,43 @@
+#!/bin/sh
+# 交叉 C/C++ 编译器 wrapper：把 cargo 的 target triple 翻译为 zig 的 target query，
+# 供在 macOS 上交叉 check/build Linux 目标（wayland-backend 的 log_shim.c、
+# freetype-sys 的内置 C++ 源码等 build script）使用。
+#
+# 用法：
+#   CC_x86_64_unknown_linux_gnu=$PWD/tools/zig-cc \
+#   CXX_x86_64_unknown_linux_gnu=$PWD/tools/zig-cc \
+#   RUST_FONTCONFIG_DLOPEN=1 \
+#   cargo check --target x86_64-unknown-linux-gnu
+#
+# 映射表：cargo/cc crate 传 `--target=<cargo triple>`，zig 只接受短 target query
+# （如 x86_64-linux-gnu）。
+# 注意：cc-rs 探测编译器族时会执行 `-?`（cl 风格参数探测）——zig cc 对 `-?`
+# 返回非零退出码，恰好让 cc-rs 判定为“不接受 cl 风格参数”从而归类为 Clang
+# （而非误判为 clang-cl/MSVC），因此这里刻意不改写 `-?`。
+new=""
+for a in "$@"; do
+  case "$a" in
+    --target=x86_64-unknown-linux-gnu) a="--target=x86_64-linux-gnu" ;;
+    --target=aarch64-unknown-linux-gnu) a="--target=aarch64-linux-gnu" ;;
+    --target=armv7-unknown-linux-gnueabihf) a="--target=arm-linux-gnueabihf" ;;
+    --target=arm-unknown-linux-gnueabihf) a="--target=arm-linux-gnueabihf" ;;
+    --target=i686-unknown-linux-gnu) a="--target=x86-linux-gnu" ;;
+    --target=x86_64-unknown-linux-musl) a="--target=x86_64-linux-musl" ;;
+    --target=aarch64-unknown-linux-musl) a="--target=aarch64-linux-musl" ;;
+    --target=armv7-unknown-linux-musleabihf) a="--target=arm-linux-musleabihf" ;;
+    --target=arm-unknown-linux-musleabihf) a="--target=arm-linux-musleabihf" ;;
+    --target=x86_64-pc-windows-gnu) a="--target=x86_64-windows-gnu" ;;
+    --target=i686-pc-windows-gnu) a="--target=x86-windows-gnu" ;;
+  esac
+  new="$new
+$a"
+done
+set -f
+old_ifs=$IFS
+IFS='
+'
+# shellcheck disable=SC2086
+set -- $new
+IFS=$old_ifs
+set +f
+exec /usr/local/zig/zig cc "$@"
