@@ -1598,10 +1598,11 @@ fn settings_scan_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp
                     "清空",
                     false,
                     app.file_ext_text.is_empty(),
-                    cx.listener(|this, _ev: &gpui::ClickEvent, _w, cx| {
+                    cx.listener(|this, _ev: &gpui::ClickEvent, w, cx| {
                         this.file_ext_text.clear();
                         this.file_ext_cursor = 0;
                         this.cursor_visible = true;
+                        w.focus(&this.root_focus, cx);
                         cx.notify();
                     }),
                 )),
@@ -1799,7 +1800,8 @@ fn settings_llm_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp>
                             "btn-fetch-models",
                             if fetching { "获取中…" } else { "获取模型列表" },
                             fetching || base_url.trim().is_empty(),
-                            cx.listener(|this, _ev: &gpui::ClickEvent, _w, cx| {
+                            cx.listener(|this, _ev: &gpui::ClickEvent, w, cx| {
+                                w.focus(&this.root_focus, cx);
                                 this.fetch_models(cx);
                             }),
                         )),
@@ -1826,8 +1828,9 @@ fn settings_llm_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp>
                             "OpenAI Chat",
                             matches!(app.llm_format, llm::LlmFormat::OpenAiChat),
                             false,
-                            cx.listener(|this, _ev, _w, cx| {
+                            cx.listener(|this, _ev, w, cx| {
                                 this.llm_format = llm::LlmFormat::OpenAiChat;
+                                w.focus(&this.root_focus, cx);
                                 cx.notify();
                             }),
                         ))
@@ -1836,8 +1839,9 @@ fn settings_llm_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp>
                             "OpenAI Responses",
                             matches!(app.llm_format, llm::LlmFormat::OpenAiResponse),
                             false,
-                            cx.listener(|this, _ev, _w, cx| {
+                            cx.listener(|this, _ev, w, cx| {
                                 this.llm_format = llm::LlmFormat::OpenAiResponse;
+                                w.focus(&this.root_focus, cx);
                                 cx.notify();
                             }),
                         ))
@@ -1846,8 +1850,9 @@ fn settings_llm_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp>
                             "Anthropic Messages",
                             matches!(app.llm_format, llm::LlmFormat::AnthropicMessages),
                             false,
-                            cx.listener(|this, _ev, _w, cx| {
+                            cx.listener(|this, _ev, w, cx| {
                                 this.llm_format = llm::LlmFormat::AnthropicMessages;
+                                w.focus(&this.root_focus, cx);
                                 cx.notify();
                             }),
                         )),
@@ -1892,8 +1897,9 @@ fn settings_llm_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp>
                                         .text_color(if selected { rgb(ACCENT3) } else { rgb(TEXT_DIM) })
                                         .cursor_pointer()
                                         .hover(|s| s.bg(rgba(0xffebc8 << 8 | 10)))
-                                        .on_click(cx.listener(move |this, _ev: &gpui::ClickEvent, _w, cx| {
+                                        .on_click(cx.listener(move |this, _ev: &gpui::ClickEvent, w, cx| {
                                             this.llm_model_id = mid.clone();
+                                            w.focus(&this.root_focus, cx);
                                             cx.notify();
                                         }))
                                         .child(format!("{} {}", if selected { "✓" } else { "·" }, m))
@@ -3054,8 +3060,9 @@ impl Render for CleanApp {
                                             } else {
                                                 rgb(TEXT_DIM)
                                             })
-                                            .on_click(cx.listener(|this, _ev, _w, cx| {
+                                            .on_click(cx.listener(|this, _ev, w, cx| {
                                                 this.settings_tab = SettingsTab::Scan;
+                                                w.focus(&this.root_focus, cx);
                                                 cx.notify();
                                             }))
                                             .child("扫描设置"),
@@ -3080,8 +3087,9 @@ impl Render for CleanApp {
                                             } else {
                                                 rgb(TEXT_DIM)
                                             })
-                                            .on_click(cx.listener(|this, _ev, _w, cx| {
+                                            .on_click(cx.listener(|this, _ev, w, cx| {
                                                 this.settings_tab = SettingsTab::Llm;
+                                                w.focus(&this.root_focus, cx);
                                                 cx.notify();
                                             }))
                                             .child("大模型"),
@@ -4334,6 +4342,11 @@ mod ui_tests {
         click(cx, "tab-llm");
         type_text(cx, "llm-base-url", "https://api.example.com/v1");
         assert!(read(cx, &view, |a| a.focused_field == Some(TextField::BaseUrl)));
+        click(cx, "btn-fmt-resp");
+        assert!(
+            read(cx, &view, |a| a.focused_field.is_none()),
+            "点击接口格式后应释放输入焦点"
+        );
         click(cx, "tab-scan");
         assert!(
             read(cx, &view, |a| a.focused_field.is_none()),
@@ -4345,6 +4358,19 @@ mod ui_tests {
             !read(cx, &view, |a| a.show_settings),
             "切换标签后 Escape 仍应关闭设置"
         );
+
+        click(cx, "btn-settings");
+        click(cx, "tab-scan");
+        type_text(cx, "file-ext-input", "log");
+        assert!(read(cx, &view, |a| a.focused_field == Some(TextField::FileExt)));
+        click(cx, "btn-clear-ext");
+        assert!(
+            read(cx, &view, |a| a.focused_field.is_none()),
+            "点击清空后缀后应释放输入焦点"
+        );
+        cx.simulate_keystrokes("escape");
+        draw(cx);
+        assert!(!read(cx, &view, |a| a.show_settings));
     }
 
     #[gpui::test]
