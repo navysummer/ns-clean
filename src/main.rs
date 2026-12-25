@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use gpui::{
     AnyElement, App, AppContext, AsyncApp, Bounds, Context, Div, FocusHandle, InteractiveElement as _, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement, PathPromptOptions, Render, ScrollHandle, SharedString, Stateful,
+    KeyDownEvent, ParentElement, PathPromptOptions, Render, ScrollHandle, SharedString, Stateful,
     StatefulInteractiveElement, Styled, Subscription, Window, WindowBounds, WindowOptions, TaskExt as _,
     TitlebarOptions, div, point, px, relative, rgb, rgba, size,
 };
@@ -1404,7 +1404,7 @@ fn control_button_style(
 /// 映射 HTCAPTION，Linux 自绘标题栏时用 start_window_move。
 #[cfg(target_os = "macos")]
 fn titlebar_drag(_window: &Window, d: Div) -> Div {
-    d.on_mouse_down(MouseButton::Left, |_e, w, _cx| w.start_window_move())
+    d.on_mouse_down(gpui::MouseButton::Left, |_e, w, _cx| w.start_window_move())
 }
 #[cfg(target_os = "windows")]
 fn titlebar_drag(_window: &Window, d: Div) -> Div {
@@ -1414,7 +1414,7 @@ fn titlebar_drag(_window: &Window, d: Div) -> Div {
 fn titlebar_drag(window: &Window, d: Div) -> Div {
     // 仅客户端装饰（CSD）时才把顶栏作为拖拽区；服务端装饰由系统标题栏负责。
     if matches!(window.window_decorations(), Decorations::Client { .. }) {
-        d.on_mouse_down(MouseButton::Left, |_e, w, _cx| w.start_window_move())
+        d.on_mouse_down(gpui::MouseButton::Left, |_e, w, _cx| w.start_window_move())
     } else {
         d
     }

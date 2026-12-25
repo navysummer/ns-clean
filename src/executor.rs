@@ -44,6 +44,7 @@ fn now_label() -> String {
     format!("{h:02}:{m:02}:{s:02}")
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 fn home_dir() -> PathBuf {
     #[cfg(target_os = "windows")]
     {
