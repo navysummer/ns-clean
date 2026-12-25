@@ -420,7 +420,7 @@ fn is_protected(path: &Path) -> bool {
                 suffix
                     .iter()
                     .zip(&comps[start..])
-                    .all(|(a, b)| a.as_bytes() == *b)
+                    .all(|(a, b)| a.as_bytes().eq_ignore_ascii_case(b))
             })
     }
     #[cfg(not(unix))]
@@ -440,7 +440,10 @@ fn is_protected(path: &Path) -> bool {
                     return false;
                 }
                 let start = comps.len() - suffix.len();
-                suffix.iter().zip(&comps[start..]).all(|(a, b)| a == &b.as_str())
+                suffix
+                    .iter()
+                    .zip(&comps[start..])
+                    .all(|(a, b)| a.eq_ignore_ascii_case(b.as_str()))
             })
     }
 }
@@ -497,29 +500,70 @@ fn is_cache_component(path: &Path) -> bool {
     })
 }
 
+fn path_eq_ci(a: &Path, b: &Path) -> bool {
+    let mut ac = a.components();
+    let mut bc = b.components();
+    loop {
+        match (ac.next(), bc.next()) {
+            (None, None) => return true,
+            (Some(x), Some(y)) => {
+                if !x
+                    .as_os_str()
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case(&y.as_os_str().to_string_lossy())
+                {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+    }
+}
+
+fn path_starts_with_ci(path: &Path, base: &Path) -> bool {
+    let mut pc = path.components();
+    for bc in base.components() {
+        match pc.next() {
+            Some(x)
+                if x.as_os_str()
+                    .to_string_lossy()
+                    .eq_ignore_ascii_case(&bc.as_os_str().to_string_lossy()) => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
 /// 自选扫描根是否落在受保护范围内：
 /// - 根自身命中受保护后缀 → 拒绝；
 /// - 根位于受保护目录内部 → 拒绝（用户内容目录一律拒绝；浏览器/应用配置目录下仅放行明确的缓存子目录）。
+/// 先规范化路径，避免 `..` 或大小写差异绕过红线。
 pub fn is_protected_root(path: &Path) -> bool {
-    if is_protected(path) {
+    let p = norm_path(path);
+    if p.components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return true;
+    }
+    if is_protected(&p) {
         return true;
     }
     let mut inside = false;
-    let mut cur = path.parent();
-    while let Some(p) = cur {
-        if is_protected(p) {
+    let mut cur = p.parent();
+    while let Some(parent) = cur {
+        if is_protected(parent) {
             inside = true;
             break;
         }
-        cur = p.parent();
+        cur = parent.parent();
     }
     if !inside {
         return false;
     }
-    if is_user_content_path(path) {
+    if is_user_content_path(&p) {
         return true;
     }
-    !is_cache_component(path)
+    !is_cache_component(&p)
 }
 
 fn norm_path(path: &Path) -> PathBuf {
@@ -531,7 +575,7 @@ fn norm_path(path: &Path) -> PathBuf {
 pub fn is_dangerous_root(path: &Path) -> bool {
     let p = norm_path(path);
     let h = norm_path(&home());
-    if p == h || h.starts_with(&p) {
+    if path_eq_ci(&p, &h) || path_starts_with_ci(&h, &p) {
         return true;
     }
 
@@ -542,7 +586,7 @@ pub fn is_dangerous_root(path: &Path) -> bool {
             "/sbin", "/etc", "/private", "/private/etc", "/private/var", "/var", "/dev",
             "/cores", "/Volumes",
         ];
-        if sys.iter().any(|s| p == Path::new(s)) {
+        if sys.iter().any(|s| path_eq_ci(&p, Path::new(s))) {
             return true;
         }
         let rel = [
@@ -561,7 +605,7 @@ pub fn is_dangerous_root(path: &Path) -> bool {
             ".aws",
             ".kube",
         ];
-        if rel.iter().any(|r| p == h.join(r)) {
+        if rel.iter().any(|r| path_eq_ci(&p, &h.join(r))) {
             return true;
         }
     }
@@ -583,7 +627,7 @@ pub fn is_dangerous_root(path: &Path) -> bool {
         ] {
             if let Some(v) = std::env::var_os(var) {
                 let d = norm_path(Path::new(&v));
-                if p == d || d.starts_with(&p) {
+                if path_eq_ci(&p, &d) || path_starts_with_ci(&d, &p) {
                     return true;
                 }
             }
@@ -595,7 +639,7 @@ pub fn is_dangerous_root(path: &Path) -> bool {
             "AppData/Local/Microsoft",
             "AppData/Roaming/Microsoft",
         ];
-        if rel.iter().any(|r| p == h.join(r)) {
+        if rel.iter().any(|r| path_eq_ci(&p, &h.join(r))) {
             return true;
         }
     }
@@ -606,7 +650,7 @@ pub fn is_dangerous_root(path: &Path) -> bool {
             "/", "/usr", "/etc", "/var", "/opt", "/bin", "/sbin", "/lib", "/lib64", "/boot",
             "/dev", "/proc", "/sys", "/run", "/home", "/root", "/srv", "/mnt", "/media",
         ];
-        if sys.iter().any(|s| p == Path::new(s)) {
+        if sys.iter().any(|s| path_eq_ci(&p, Path::new(s))) {
             return true;
         }
         let rel = [
@@ -619,7 +663,7 @@ pub fn is_dangerous_root(path: &Path) -> bool {
             ".aws",
             ".kube",
         ];
-        if rel.iter().any(|r| p == h.join(r)) {
+        if rel.iter().any(|r| path_eq_ci(&p, &h.join(r))) {
             return true;
         }
     }
@@ -874,20 +918,8 @@ pub fn scan_with_options(roots: &[ScanRoot], max_entries: usize, options: &ScanO
 
     // 种子任务：根目录存在性/链接检查（主线程，数量少）
     let queue = Arc::new(WorkQueue::new());
-    let mut seed_count = 0usize;
-    let mut seeded: HashSet<PathBuf> = HashSet::new();
+    let mut valid_roots: Vec<(usize, &ScanRoot)> = Vec::new();
     for (idx, root) in roots.iter().enumerate() {
-        let norm_key: PathBuf = root.path.components().collect();
-        if !seeded.insert(norm_key.clone()) {
-            continue;
-        }
-        // 子根被父根包含时跳过重复种子（父根已显式则全量覆盖；仅靠最长前缀去重不够）
-        if roots.iter().any(|other| {
-            let ok: PathBuf = other.path.components().collect();
-            ok != norm_key && norm_key.starts_with(&ok)
-        }) {
-            continue;
-        }
         let path = &root.path;
         if root.is_user_selected && is_protected_root(path) {
             out.errors.push(format!("跳过受保护目录：{}", path.display()));
@@ -906,18 +938,34 @@ pub fn scan_with_options(roots: &[ScanRoot], max_entries: usize, options: &ScanO
                 if !md.is_dir() {
                     continue;
                 }
-                out.scanned_roots.push(path.clone());
-                out.scanned_labels.push(root.label.clone());
-                queue.push(DirTask {
-                    dir: path.clone(),
-                    root_idx: idx,
-                });
-                seed_count += 1;
+                valid_roots.push((idx, root));
             }
             Err(e) => {
                 out.errors.push(format!("跳过 {}：{}", path.display(), e));
             }
         }
+    }
+    let mut seed_count = 0usize;
+    let mut seeded: HashSet<PathBuf> = HashSet::new();
+    for &(idx, root) in &valid_roots {
+        let norm_key: PathBuf = root.path.components().collect();
+        if !seeded.insert(norm_key.clone()) {
+            continue;
+        }
+        // 子根被有效父根包含时跳过重复种子；无效父根不会阻塞子根。
+        if valid_roots.iter().any(|(_, other)| {
+            let ok: PathBuf = other.path.components().collect();
+            ok != norm_key && norm_key.starts_with(&ok)
+        }) {
+            continue;
+        }
+        out.scanned_roots.push(root.path.clone());
+        out.scanned_labels.push(root.label.clone());
+        queue.push(DirTask {
+            dir: root.path.clone(),
+            root_idx: idx,
+        });
+        seed_count += 1;
     }
     if seed_count == 0 {
         return out;

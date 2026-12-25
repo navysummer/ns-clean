@@ -4223,6 +4223,9 @@ mod ui_tests {
             while !stop_flag.load(Ordering::Relaxed) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
+                        // macOS 上非阻塞 listener 的 accepted stream 可能继承非阻塞；
+                        // 显式切回阻塞读取，避免 WouldBlock 被误当成空请求。
+                        let _ = stream.set_nonblocking(false);
                         let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
                         let mut buf = [0u8; 16384];
                         let n = stream.read(&mut buf).unwrap_or(0);
@@ -4473,6 +4476,22 @@ mod safety_tests {
             )));
             assert!(scan::is_protected_root(Path::new("/Users/x/Library/Keychains")));
             assert!(scan::is_protected_root(Path::new("/Users/x/Library/Keychains/sub")));
+            // 大小写不敏感文件系统：小写路径同样命中红线。
+            assert!(scan::is_protected_root(Path::new("/Users/x/library/keychains")));
+            assert!(scan::is_protected_root(Path::new("/Users/x/documents")));
+            assert!(!scan::is_protected_root(Path::new(
+                "/Users/x/library/application support/google/chrome/default/cache"
+            )));
+            // `..` 不能绕过受保护目录判定。
+            assert!(scan::is_protected_root(Path::new(
+                "/Users/x/Library/Application Support/Google/Chrome/Default/Cache/../../../Documents"
+            )));
+            let h = std::env::var("HOME").unwrap();
+            let lower = h.to_lowercase();
+            assert!(scan::is_dangerous_root(Path::new(&format!("{lower}/library"))));
+            assert!(scan::is_dangerous_root(Path::new(&format!(
+                "{lower}/library/application support"
+            ))));
         }
         #[cfg(target_os = "linux")]
         {
@@ -4502,6 +4521,45 @@ mod safety_tests {
                 "C:/Users/x/AppData/Local/Mozilla/Firefox/Profiles/abc"
             )));
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn invalid_parent_root_does_not_block_valid_child_root() {
+        let base = std::env::temp_dir().join(format!(
+            "ns-clean-multiroot-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let parent = base
+            .join("Library")
+            .join("Application Support")
+            .join("Google")
+            .join("Chrome")
+            .join("Default");
+        let child = parent.join("Cache");
+        std::fs::create_dir_all(&child).unwrap();
+        std::fs::write(child.join("a.log"), b"a").unwrap();
+        let mk = |path: PathBuf| scan::ScanRoot {
+            path,
+            category: scan::Category::CustomDir,
+            label: "自选目录".into(),
+            rule: "测试".into(),
+            is_user_selected: true,
+        };
+        let result = scan::scan(&[mk(parent.clone()), mk(child.clone())], 1000);
+        assert!(
+            result.errors.iter().any(|e| e.contains("受保护")),
+            "受保护父根应被拒绝: {:?}",
+            result.errors
+        );
+        assert!(
+            result.scanned_roots.contains(&child),
+            "有效子根不应被无效父根阻塞: {:?}",
+            result.scanned_roots
+        );
+        assert!(result.candidates.iter().any(|c| c.path == child.join("a.log")));
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
 
