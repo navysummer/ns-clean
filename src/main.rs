@@ -1821,6 +1821,7 @@ fn settings_llm_view(app: &CleanApp, window: &Window, cx: &mut Context<CleanApp>
                                     let selected = m == model_id;
                                     div()
                                         .id(SharedString::from(format!("model-{i}")))
+                                        .debug_selector(move || format!("model-{i}"))
                                         .px(px(8.0))
                                         .py(px(5.0))
                                         .rounded(px(6.0))
@@ -4481,6 +4482,10 @@ mod ui_tests {
         wait_for(cx, &view, &|a| !a.llm_fetching_models && a.llm_models.len() == 2);
         assert_eq!(read(cx, &view, |a| a.llm_model_id.clone()), "mock-model-1");
         assert!(read(cx, &view, |a| a.llm_models_note.contains("已获取 2 个模型")));
+        click(cx, "model-1");
+        assert_eq!(read(cx, &view, |a| a.llm_model_id.clone()), "mock-model-2");
+        click(cx, "model-0");
+        assert_eq!(read(cx, &view, |a| a.llm_model_id.clone()), "mock-model-1");
         {
             let reqs = requests.lock().unwrap();
             let last = reqs.last().unwrap();
