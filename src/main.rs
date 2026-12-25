@@ -1023,9 +1023,10 @@ impl CleanApp {
     }
 
     fn cancel_confirm(&mut self, cx: &mut Context<Self>) {
-        if self.phase == Phase::Confirming {
-            self.phase = Phase::Ready;
+        if self.phase != Phase::Confirming {
+            return;
         }
+        self.phase = Phase::Ready;
         self.ai_seq = self.ai_seq.wrapping_add(1);
         self.reset_scan_advice_state();
         self.ai_clean_loading = false;
@@ -1036,7 +1037,7 @@ impl CleanApp {
     }
 
     fn confirm_execute(&mut self, cx: &mut Context<Self>) {
-        if self.phase == Phase::Executing || self.selection.is_empty() {
+        if self.phase != Phase::Confirming || self.selection.is_empty() {
             return;
         }
         let _ = self.save_config();
@@ -4191,6 +4192,26 @@ mod ui_tests {
     }
 
     #[gpui::test]
+    fn ui_switching_settings_tab_releases_input_focus(cx: &mut TestAppContext) {
+        let (view, cx) = new_app(cx);
+        click(cx, "btn-settings");
+        click(cx, "tab-llm");
+        type_text(cx, "llm-base-url", "https://api.example.com/v1");
+        assert!(read(cx, &view, |a| a.focused_field == Some(TextField::BaseUrl)));
+        click(cx, "tab-scan");
+        assert!(
+            read(cx, &view, |a| a.focused_field.is_none()),
+            "切换标签后应清除已移除输入框的焦点标记"
+        );
+        cx.simulate_keystrokes("escape");
+        draw(cx);
+        assert!(
+            !read(cx, &view, |a| a.show_settings),
+            "切换标签后 Escape 仍应关闭设置"
+        );
+    }
+
+    #[gpui::test]
     fn ui_pick_dir_scan_filter_and_clean(cx: &mut TestAppContext) {
         let base = fixture("flow");
         std::fs::create_dir_all(base.join("sub")).unwrap();
@@ -4744,6 +4765,26 @@ mod ui_tests {
                 assert!(matches!(app.phase, Phase::Confirming), "确认弹层打开时不应被复扫打断");
                 app.pick_dir(cx);
                 assert!(matches!(app.phase, Phase::Confirming), "确认弹层打开时不应弹出目录选择器");
+            });
+        });
+    }
+
+    #[gpui::test]
+    fn ui_execute_and_cancel_require_confirming_phase(cx: &mut TestAppContext) {
+        let (view, cx) = new_app(cx);
+        cx.update(|_, cx| {
+            view.update(cx, |app, cx| {
+                app.selection.insert(PathBuf::from("/tmp/ns-clean-not-confirmed"));
+                app.phase = Phase::Ready;
+                let before = app.status.clone();
+                app.confirm_execute(cx);
+                assert!(
+                    matches!(app.phase, Phase::Ready),
+                    "未进入确认阶段不得执行清理"
+                );
+                app.cancel_confirm(cx);
+                assert!(matches!(app.phase, Phase::Ready));
+                assert_eq!(app.status, before, "非确认阶段调用取消不应改写状态");
             });
         });
     }
