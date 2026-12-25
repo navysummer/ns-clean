@@ -866,6 +866,9 @@ impl CleanApp {
     }
 
     fn pick_dir(&mut self, cx: &mut Context<Self>) {
+        if self.phase == Phase::Confirming {
+            return;
+        }
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -907,7 +910,7 @@ impl CleanApp {
     }
 
     fn rescan(&mut self, cx: &mut Context<Self>) {
-        if self.busy() {
+        if self.busy() || self.phase == Phase::Confirming {
             return;
         }
         if self.start_scan(cx) && self.llm_ready() {
@@ -1106,6 +1109,9 @@ impl CleanApp {
     }
 
     fn open_settings(&mut self, cx: &mut Context<Self>) {
+        if self.phase == Phase::Confirming {
+            return;
+        }
         self.show_settings = true;
         self.show_about = false;
         self.settings_scroll.set_offset(point(px(0.0), px(0.0)));
@@ -1113,6 +1119,9 @@ impl CleanApp {
     }
 
     fn open_about(&mut self, cx: &mut Context<Self>) {
+        if self.phase == Phase::Confirming {
+            return;
+        }
         self.show_about = true;
         self.show_settings = false;
         self.about_scroll.set_offset(point(px(0.0), px(0.0)));
@@ -4441,6 +4450,24 @@ mod ui_tests {
         stop.store(true, Ordering::Relaxed);
         let _ = server.join();
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[gpui::test]
+    fn ui_confirm_blocks_background_shortcuts(cx: &mut TestAppContext) {
+        let (view, cx) = new_app(cx);
+        cx.update(|_, cx| {
+            view.update(cx, |app, cx| {
+                app.phase = Phase::Confirming;
+                app.open_settings(cx);
+                assert!(!app.show_settings, "确认弹层打开时不应在背后打开设置");
+                app.open_about(cx);
+                assert!(!app.show_about, "确认弹层打开时不应在背后打开软件介绍");
+                app.rescan(cx);
+                assert!(matches!(app.phase, Phase::Confirming), "确认弹层打开时不应被复扫打断");
+                app.pick_dir(cx);
+                assert!(matches!(app.phase, Phase::Confirming), "确认弹层打开时不应弹出目录选择器");
+            });
+        });
     }
 
     #[gpui::test]
