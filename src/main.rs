@@ -3503,6 +3503,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
     use std::path::PathBuf as PB;
 
     fn cand(path: &str, size: u64) -> scan::Candidate {
@@ -3948,6 +3949,22 @@ mod tests {
                 !scan::is_dangerous_root(&home.join("Library/Containers/com.docker.docker/Data/vms")),
                 "更深的容器数据子目录应允许"
             );
+            assert!(scan::is_dangerous_root(Path::new("/System/Library")), "系统目录后代应拒绝");
+            assert!(scan::is_dangerous_root(Path::new("/usr/local/bin")), "系统目录后代应拒绝");
+            assert!(scan::is_dangerous_root(Path::new("/Library/Caches")), "系统级 Library 后代应拒绝");
+            assert!(scan::is_dangerous_root(Path::new("/Applications/foo.app")), "应用目录后代应拒绝");
+            assert!(scan::is_dangerous_root(Path::new("/private/var/log")), "系统日志目录应拒绝");
+            assert!(scan::is_dangerous_root(Path::new("/Users/other/Downloads")), "其他用户主目录应拒绝");
+            assert!(!scan::is_dangerous_root(Path::new("/private/tmp")), "临时目录应允许");
+            assert!(!scan::is_dangerous_root(Path::new("/private/var/folders/aa/bb")), "临时目录应允许");
+        }
+        #[cfg(target_os = "linux")]
+        {
+            assert!(scan::is_dangerous_root(Path::new("/usr/bin")), "系统目录后代应拒绝");
+            assert!(scan::is_dangerous_root(Path::new("/etc/ssh")), "系统配置目录后代应拒绝");
+            assert!(scan::is_dangerous_root(Path::new("/var/log")), "系统日志目录后代应拒绝");
+            assert!(scan::is_dangerous_root(Path::new("/home/other/Downloads")), "其他用户主目录应拒绝");
+            assert!(!scan::is_dangerous_root(Path::new("/tmp/ns-clean-test")), "临时目录应允许");
         }
         let base = std::env::temp_dir().join(format!("ns-clean-danger-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);

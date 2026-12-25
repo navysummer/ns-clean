@@ -668,6 +668,9 @@ pub fn is_dangerous_root(path: &Path) -> bool {
     if path_eq_ci(&p, &h) || path_starts_with_ci(&h, &p) {
         return true;
     }
+    if p.parent().is_none() {
+        return true;
+    }
 
     #[cfg(target_os = "macos")]
     {
@@ -677,6 +680,30 @@ pub fn is_dangerous_root(path: &Path) -> bool {
             "/cores", "/Volumes",
         ];
         if sys.iter().any(|s| path_eq_ci(&p, Path::new(s))) {
+            return true;
+        }
+        // 系统目录的后代同样拒绝；仅保留临时目录（/private/tmp、/private/var/folders、/private/var/tmp）。
+        let sys_prefixes = [
+            "/System", "/usr", "/bin", "/sbin", "/etc", "/private/etc", "/dev", "/cores",
+            "/Applications", "/Library", "/opt", "/Volumes", "/private",
+        ];
+        if sys_prefixes
+            .iter()
+            .any(|s| path_starts_with_ci(&p, Path::new(s)))
+        {
+            let allowed_temp = ["/private/tmp", "/private/var/folders", "/private/var/tmp"];
+            if !allowed_temp
+                .iter()
+                .any(|s| path_starts_with_ci(&p, Path::new(s)))
+            {
+                return true;
+            }
+        }
+        // 其他用户的主目录同样拒绝；自己的主目录子目录仍按下方规则判断。
+        if let Some(parent) = h.parent()
+            && path_starts_with_ci(&p, parent)
+            && !path_starts_with_ci(&p, &h)
+        {
             return true;
         }
         let rel = [
@@ -717,19 +744,24 @@ pub fn is_dangerous_root(path: &Path) -> bool {
 
     #[cfg(target_os = "windows")]
     {
-        if p.components().count() <= 1 {
-            return true;
-        }
         for var in [
             "WINDIR",
             "SystemRoot",
             "ProgramFiles",
             "ProgramFiles(x86)",
             "ProgramData",
-            "APPDATA",
-            "LOCALAPPDATA",
-            "USERPROFILE",
         ] {
+            if let Some(v) = std::env::var_os(var) {
+                let d = norm_path(Path::new(&v));
+                if path_eq_ci(&p, &d)
+                    || path_starts_with_ci(&p, &d)
+                    || path_starts_with_ci(&d, &p)
+                {
+                    return true;
+                }
+            }
+        }
+        for var in ["APPDATA", "LOCALAPPDATA", "USERPROFILE"] {
             if let Some(v) = std::env::var_os(var) {
                 let d = norm_path(Path::new(&v));
                 if path_eq_ci(&p, &d) || path_starts_with_ci(&d, &p) {
@@ -737,12 +769,21 @@ pub fn is_dangerous_root(path: &Path) -> bool {
                 }
             }
         }
+        // 其他用户的主目录同样拒绝；自己的主目录子目录仍按下方规则判断。
+        if let Some(parent) = h.parent()
+            && path_starts_with_ci(&p, parent)
+            && !path_starts_with_ci(&p, &h)
+        {
+            return true;
+        }
         let rel = [
             "AppData",
             "AppData/Local",
             "AppData/Roaming",
             "AppData/Local/Microsoft",
             "AppData/Roaming/Microsoft",
+            "AppData/Local/Microsoft/Windows",
+            "AppData/Roaming/Microsoft/Windows",
         ];
         if rel.iter().any(|r| path_eq_ci(&p, &h.join(r))) {
             return true;
@@ -756,6 +797,23 @@ pub fn is_dangerous_root(path: &Path) -> bool {
             "/dev", "/proc", "/sys", "/run", "/home", "/root", "/srv", "/mnt", "/media",
         ];
         if sys.iter().any(|s| path_eq_ci(&p, Path::new(s))) {
+            return true;
+        }
+        let sys_prefixes = [
+            "/usr", "/etc", "/var", "/opt", "/bin", "/sbin", "/lib", "/lib64", "/boot", "/dev",
+            "/proc", "/sys", "/run", "/root", "/srv", "/mnt", "/media",
+        ];
+        if sys_prefixes
+            .iter()
+            .any(|s| path_starts_with_ci(&p, Path::new(s)))
+        {
+            return true;
+        }
+        // 其他用户的主目录同样拒绝；自己的主目录子目录仍按下方规则判断。
+        if let Some(parent) = h.parent()
+            && path_starts_with_ci(&p, parent)
+            && !path_starts_with_ci(&p, &h)
+        {
             return true;
         }
         let rel = [
