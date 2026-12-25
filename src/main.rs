@@ -501,16 +501,18 @@ impl CleanApp {
         let dirs = Self::parse_custom_dirs(&self.custom_dir_text);
         let mut errors: Vec<String> = Vec::new();
         for pb in &dirs {
-            match std::fs::symlink_metadata(pb) {
+            // 去掉末尾分隔符后再 lstat，避免 `link/` 被系统解析为目录而绕过符号链接检查。
+            let check: PathBuf = pb.components().collect();
+            match std::fs::symlink_metadata(&check) {
                 Err(_) => errors.push(format!("目录不存在：{}", pb.display())),
                 Ok(md) if md.file_type().is_symlink() => {
                     errors.push(format!("不支持符号链接目录：{}", pb.display()))
                 }
                 Ok(md) if !md.is_dir() => errors.push(format!("不是目录：{}", pb.display())),
                 Ok(_) => {
-                    if scan::is_protected_root(pb) {
+                    if scan::is_protected_root(&check) {
                         errors.push(format!("受保护目录，不在清理范围：{}", pb.display()));
-                    } else if scan::is_dangerous_root(pb) {
+                    } else if scan::is_dangerous_root(&check) {
                         errors.push(format!("范围过大，请选择更具体的子目录：{}", pb.display()));
                     }
                 }
@@ -3503,6 +3505,36 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn trailing_slash_symlink_root_is_skipped() {
+        let base = std::env::temp_dir().join(format!("ns-clean-linkroot-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let real = base.join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        std::fs::write(real.join("a.log"), b"a").unwrap();
+        let link = base.join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let mk = |path: PathBuf| scan::ScanRoot {
+            path,
+            category: scan::Category::CustomDir,
+            label: "自选目录".into(),
+            rule: "t".into(),
+            is_user_selected: true,
+        };
+        let link_root = PathBuf::from(format!("{}/", link.display()));
+        let r = scan::scan(&[mk(link_root)], 1000);
+        assert!(r.candidates.is_empty(), "符号链接根不应被扫描");
+        assert!(r.scanned_roots.is_empty());
+        assert!(r.skipped_links >= 1);
+
+        let real_root = PathBuf::from(format!("{}/", real.display()));
+        let r = scan::scan(&[mk(real_root)], 1000);
+        assert_eq!(r.candidates.len(), 1, "真实目录带末尾分隔符仍应正常扫描");
+        assert_eq!(r.scanned_roots, vec![real.clone()]);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn custom_dir_all_files_are_candidates() {
         let base = std::env::temp_dir().join(format!("ns-clean-custom-{}", std::process::id()));
@@ -4382,6 +4414,12 @@ mod ui_tests {
             std::os::unix::fs::symlink(&real, &link).unwrap();
             click(cx, "btn-clear-dir");
             type_text(cx, "dir-input", &link.display().to_string());
+            click(cx, "btn-scan");
+            assert!(read(cx, &view, |a| a.dir_error));
+            assert!(read(cx, &view, |a| a.status.contains("符号链接")));
+            // 末尾带分隔符也不能绕过符号链接检查。
+            click(cx, "btn-clear-dir");
+            type_text(cx, "dir-input", &format!("{}/", link.display()));
             click(cx, "btn-scan");
             assert!(read(cx, &view, |a| a.dir_error));
             assert!(read(cx, &view, |a| a.status.contains("符号链接")));

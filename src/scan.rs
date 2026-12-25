@@ -937,15 +937,17 @@ pub fn scan_with_options(roots: &[ScanRoot], max_entries: usize, options: &ScanO
     let mut valid_roots: Vec<(usize, &ScanRoot)> = Vec::new();
     for (idx, root) in roots.iter().enumerate() {
         let path = &root.path;
-        if root.is_user_selected && is_protected_root(path) {
+        // 去掉末尾分隔符后再 lstat，避免 `link/` 被系统解析为目录而绕过符号链接检查。
+        let check: PathBuf = path.components().collect();
+        if root.is_user_selected && is_protected_root(&check) {
             out.errors.push(format!("跳过受保护目录：{}", path.display()));
             continue;
         }
-        if root.is_user_selected && is_dangerous_root(path) {
+        if root.is_user_selected && is_dangerous_root(&check) {
             out.errors.push(format!("跳过范围过大的目录：{}", path.display()));
             continue;
         }
-        match fs::symlink_metadata(path) {
+        match fs::symlink_metadata(&check) {
             Ok(md) => {
                 if md.file_type().is_symlink() {
                     out.skipped_links += 1;
@@ -975,10 +977,10 @@ pub fn scan_with_options(roots: &[ScanRoot], max_entries: usize, options: &ScanO
         }) {
             continue;
         }
-        out.scanned_roots.push(root.path.clone());
+        out.scanned_roots.push(norm_key.clone());
         out.scanned_labels.push(root.label.clone());
         queue.push(DirTask {
-            dir: root.path.clone(),
+            dir: norm_key,
             root_idx: idx,
         });
         seed_count += 1;
