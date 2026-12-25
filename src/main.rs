@@ -4271,6 +4271,47 @@ mod ui_tests {
     }
 
     #[gpui::test]
+    fn ui_pick_dir_appends_multiple_and_quotes_commas(cx: &mut TestAppContext) {
+        let base = fixture("pick-multi");
+        let first = base.join("first");
+        let second = base.join("second,with-comma");
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::create_dir_all(&second).unwrap();
+        let (view, cx) = new_app(cx);
+
+        click(cx, "btn-pick");
+        assert!(cx.did_prompt_for_paths());
+        let picked = vec![first.clone(), second.clone()];
+        cx.simulate_path_prompt_response(move |_| Some(picked.clone()));
+        cx.run_until_parked();
+        draw(cx);
+        let text = read(cx, &view, |a| a.custom_dir_text.clone());
+        assert_eq!(
+            text,
+            format!("{}, \"{}\"", first.display(), second.display()),
+            "含逗号的路径应加引号回填"
+        );
+        assert_eq!(
+            read(cx, &view, |a| CleanApp::parse_custom_dirs(&a.custom_dir_text)),
+            vec![first.clone(), second.clone()]
+        );
+
+        // 再次选择相同目录：不重复追加。
+        click(cx, "btn-pick");
+        let picked = vec![first.clone(), second.clone()];
+        cx.simulate_path_prompt_response(move |_| Some(picked.clone()));
+        cx.run_until_parked();
+        draw(cx);
+        assert_eq!(
+            read(cx, &view, |a| CleanApp::parse_custom_dirs(&a.custom_dir_text)),
+            vec![first.clone(), second.clone()]
+        );
+        assert!(read(cx, &view, |a| a.status.contains("已在扫描范围中")));
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[gpui::test]
     fn ui_overlays_escape_paste_and_validation(cx: &mut TestAppContext) {
         let (view, cx) = new_app(cx);
 
