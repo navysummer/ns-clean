@@ -4722,6 +4722,7 @@ mod ui_tests {
             }
         });
 
+        let base = fixture("fetch-fail");
         let (view, cx) = new_app(cx);
         click(cx, "btn-settings");
         click(cx, "tab-llm");
@@ -4739,6 +4740,14 @@ mod ui_tests {
         assert!(read(cx, &view, |a| a.llm_models.is_empty()));
         assert!(read(cx, &view, |a| a.llm_models_note.is_empty()));
         assert!(read(cx, &view, |a| a.show_settings));
+
+        // 新扫描开始时清除旧的大模型错误提示。
+        click(cx, "btn-settings-close");
+        type_text(cx, "dir-input", &base.display().to_string());
+        click(cx, "btn-scan");
+        assert!(read(cx, &view, |a| a.llm_error.is_empty()));
+        cx.run_until_parked();
+        let _ = std::fs::remove_dir_all(&base);
 
         stop.store(true, Ordering::Relaxed);
         let _ = server.join();
