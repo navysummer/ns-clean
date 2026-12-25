@@ -505,7 +505,7 @@ impl CleanApp {
             let check: PathBuf = pb.components().collect();
             match std::fs::symlink_metadata(&check) {
                 Err(_) => errors.push(format!("目录不存在：{}", pb.display())),
-                Ok(md) if md.file_type().is_symlink() => {
+                Ok(md) if scan::is_link_like(&md) => {
                     errors.push(format!("不支持符号链接目录：{}", pb.display()))
                 }
                 Ok(md) if !md.is_dir() => errors.push(format!("不是目录：{}", pb.display())),

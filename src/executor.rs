@@ -143,7 +143,7 @@ pub fn execute(
                 continue;
             }
         };
-        if md.file_type().is_symlink() {
+        if crate::scan::is_link_like(&md) {
             it.status = "跳过：符号链接，不跟随".into();
             report.skipped.push(format!("{}：符号链接", path.display()));
             items.push(it);
@@ -234,7 +234,7 @@ pub fn execute(
             continue;
         }
         match fs::symlink_metadata(&d) {
-            Ok(md) if md.is_dir() && !md.file_type().is_symlink() => {}
+            Ok(md) if md.is_dir() && !crate::scan::is_link_like(&md) => {}
             _ => continue,
         }
         match fs::read_dir(&d) {

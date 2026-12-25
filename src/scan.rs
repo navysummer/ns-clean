@@ -291,6 +291,19 @@ fn ext_of(p: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// 符号链接或 Windows reparse point（junction / mount point 等）一律视为链接，不跟随。
+#[cfg(not(target_os = "windows"))]
+pub fn is_link_like(md: &fs::Metadata) -> bool {
+    md.file_type().is_symlink()
+}
+
+#[cfg(target_os = "windows")]
+pub fn is_link_like(md: &fs::Metadata) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+    md.file_type().is_symlink() || md.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+}
+
 /// 受保护对象（safety-policy）：凭据、钥匙串、浏览器登录数据、聊天库、
 /// 邮件/照片、编辑器 User 配置、同步根等。
 /// 判定方式：把候选路径相对 HOME 的部分取出来，与受保护相对目录做「后缀相等或
@@ -880,6 +893,16 @@ fn worker_loop(
                 continue;
             }
             if ft.is_dir() {
+                #[cfg(target_os = "windows")]
+                {
+                    if let Ok(md) = entry.metadata()
+                        && is_link_like(&md)
+                    {
+                        local.skipped_links += 1;
+                        *local.kept_map.entry(task.dir.clone()).or_insert(0) += 1;
+                        continue;
+                    }
+                }
                 // 受保护目录无论默认根还是自选根都直接剪枝，绝不进入。
                 if is_protected(&path) {
                     local.excluded_kept += 1;
@@ -949,7 +972,7 @@ pub fn scan_with_options(roots: &[ScanRoot], max_entries: usize, options: &ScanO
         }
         match fs::symlink_metadata(&check) {
             Ok(md) => {
-                if md.file_type().is_symlink() {
+                if is_link_like(&md) {
                     out.skipped_links += 1;
                     continue;
                 }
