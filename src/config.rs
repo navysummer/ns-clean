@@ -107,7 +107,8 @@ pub fn save_to(path: &Path, cfg: &AppConfig) -> Result<(), String> {
         opts.write(true).create(true).truncate(true).mode(0o600);
         let mut file = opts.open(path).map_err(|e| format!("写入配置失败：{e}"))?;
         // 已有文件可能权限更宽；写入密钥前先收紧为仅当前用户可读写。
-        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| format!("收紧配置权限失败：{e}"))?;
         file.write_all(text.as_bytes())
             .map_err(|e| format!("写入配置失败：{e}"))?;
         let _ = file.sync_all();
