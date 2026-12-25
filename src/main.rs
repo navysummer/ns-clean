@@ -550,6 +550,9 @@ impl CleanApp {
         cx.notify();
         let api_key = self.llm_api_key.clone();
         let format = self.llm_format.clone();
+        let base_url_check = base_url.clone();
+        let api_key_check = api_key.clone();
+        let format_check = format.clone();
         let task = cx.spawn(async move |this, cx: &mut AsyncApp| {
             let bg = cx.background_executor().clone();
             let outcome: Result<Vec<String>, String> = bg
@@ -589,6 +592,16 @@ impl CleanApp {
                 .await;
             let _ = this.update(cx, |app, cx| {
                 app.llm_fetching_models = false;
+                if app.llm_base_url.trim() != base_url_check
+                    || app.llm_api_key != api_key_check
+                    || app.llm_format != format_check
+                {
+                    if app.llm_models_note == "获取中…" {
+                        app.llm_models_note.clear();
+                    }
+                    cx.notify();
+                    return;
+                }
                 match outcome {
                     Ok(models) => {
                         let n = models.len();
@@ -618,6 +631,9 @@ impl CleanApp {
         self.ai_clean_loading = matches!(purpose, LlmPurpose::CleanReview);
         if matches!(purpose, LlmPurpose::CleanReview) && self.ai_result == "AI 分析中…" {
             self.ai_result.clear();
+        }
+        if matches!(purpose, LlmPurpose::ScanAdvice) && self.ai_clean_review == "AI 安全复核中…" {
+            self.ai_clean_review.clear();
         }
     }
 
@@ -999,7 +1015,7 @@ impl CleanApp {
     }
 
     fn open_confirm(&mut self, cx: &mut Context<Self>) {
-        if self.busy() {
+        if self.busy() || self.phase == Phase::Confirming {
             return;
         }
         if self.selection.is_empty() {
@@ -1179,6 +1195,11 @@ impl CleanApp {
     fn open_about(&mut self, cx: &mut Context<Self>) {
         if self.phase == Phase::Confirming {
             return;
+        }
+        if self.show_settings
+            && let Err(e) = self.save_config()
+        {
+            self.status = format!("配置保存失败：{e}");
         }
         self.show_about = true;
         self.show_settings = false;
@@ -5033,9 +5054,11 @@ mod ui_tests {
                 assert!(app.ai_result.is_empty(), "被取代的扫描建议占位文案应清除");
 
                 app.ai_clean_loading = true;
+                app.ai_clean_review = "AI 安全复核中…".into();
                 app.mark_llm_request(LlmPurpose::ScanAdvice);
                 assert!(app.ai_busy);
                 assert!(!app.ai_clean_loading, "扫描建议取代清理复核后应清除复核忙碌态");
+                assert!(app.ai_clean_review.is_empty(), "被取代的清理复核占位文案应清除");
             });
         });
     }
