@@ -4641,6 +4641,94 @@ mod ui_tests {
     }
 
     #[gpui::test]
+    fn ui_ai_review_failure_does_not_block_confirm(cx: &mut TestAppContext) {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let addr = listener.local_addr().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_flag = stop.clone();
+        let server = std::thread::spawn(move || {
+            while !stop_flag.load(Ordering::Relaxed) {
+                match listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let _ = stream.set_nonblocking(false);
+                        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                        let mut buf = [0u8; 16384];
+                        let _ = stream.read(&mut buf);
+                        let body = "boom";
+                        let resp = format!(
+                            "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
+                        let _ = stream.write_all(resp.as_bytes());
+                        let _ = stream.flush();
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let base = fixture("ai-fail");
+        std::fs::write(base.join("a.log"), b"a").unwrap();
+        let (view, cx) = new_app(cx);
+        type_text(cx, "dir-input", &base.display().to_string());
+        click(cx, "btn-scan");
+        cx.run_until_parked();
+        draw(cx);
+        assert_eq!(read(cx, &view, |a| a.candidates.len()), 1);
+
+        cx.update(|_, cx| {
+            view.update(cx, |app, cx| {
+                app.llm_base_url = format!("http://{addr}/v1");
+                app.llm_model_id = "mock-model".into();
+                cx.notify();
+            });
+        });
+        draw(cx);
+        click(cx, "btn-expand-all");
+        let a_id = read(cx, &view, |a| {
+            tree::flatten_with_selection(&a.roots, &a.expanded, &a.selection)
+                .into_iter()
+                .find(|r| r.name == "a.log")
+                .map(|r| r.id)
+                .unwrap()
+        });
+        click(cx, leak(format!("chk-{a_id}")));
+        click(cx, "btn-clean");
+        for _ in 0..500 {
+            cx.run_until_parked();
+            if read(cx, &view, |a| a.ai_clean_review.contains("AI 复核失败")) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(read(cx, &view, |a| a.ai_clean_review.contains("AI 复核失败")));
+        assert!(read(cx, &view, |a| matches!(a.phase, Phase::Confirming)));
+        assert!(read(cx, &view, |a| !a.ai_clean_loading));
+
+        // AI 复核失败不应阻止用户手动确认执行。
+        click(cx, "btn-exec");
+        cx.run_until_parked();
+        draw(cx);
+        assert!(read(cx, &view, |a| matches!(a.phase, Phase::Done)));
+        assert!(!base.join("a.log").exists());
+
+        stop.store(true, Ordering::Relaxed);
+        let _ = server.join();
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[gpui::test]
     fn ui_ai_request_state_follows_latest_purpose(cx: &mut TestAppContext) {
         let (view, cx) = new_app(cx);
         cx.update(|_, cx| {
