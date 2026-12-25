@@ -3243,14 +3243,11 @@ impl Render for CleanApp {
         }
 
         root.track_focus(&self.root_focus)
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _w, cx| {
+            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, w, cx| {
                 let mods = &ev.keystroke.modifiers;
                 let key = ev.keystroke.key.as_str();
                 if key == "escape" {
                     this.close_overlays(cx);
-                    return;
-                }
-                if this.focused_field.is_some() {
                     return;
                 }
                 if (mods.platform || mods.control) && key == "r" {
@@ -3258,6 +3255,10 @@ impl Render for CleanApp {
                 } else if (mods.platform || mods.control) && key == "o" {
                     this.pick_dir(cx);
                 } else if (mods.platform || mods.control) && key == "," {
+                    // 输入框聚焦时也允许打开设置；先失焦，避免继续编辑弹层背后的输入框。
+                    w.blur(cx);
+                    w.focus(&this.root_focus, cx);
+                    this.focused_field = None;
                     this.open_settings(cx);
                 }
             }))
@@ -4693,6 +4694,22 @@ mod ui_tests {
         cx.run_until_parked();
         draw(cx);
         assert_eq!(read(cx, &view, |a| a.candidates.len()), 2);
+
+        // 输入框聚焦时全局快捷键仍可用；Cmd/Ctrl+, 会先失焦再打开设置。
+        click(cx, "dir-input");
+        assert_eq!(read(cx, &view, |a| a.focused_field), Some(TextField::Dir));
+        std::fs::write(base.join("c.log"), b"c").unwrap();
+        cx.simulate_keystrokes("cmd-r");
+        cx.run_until_parked();
+        draw(cx);
+        assert_eq!(read(cx, &view, |a| a.candidates.len()), 3);
+        cx.simulate_keystrokes("cmd-,");
+        draw(cx);
+        assert!(read(cx, &view, |a| a.show_settings));
+        assert!(read(cx, &view, |a| a.focused_field.is_none()));
+        cx.simulate_keystrokes("escape");
+        draw(cx);
+        assert!(!read(cx, &view, |a| a.show_settings));
 
         let _ = std::fs::remove_dir_all(&base);
     }
