@@ -4628,13 +4628,20 @@ mod ui_tests {
         click(cx, "btn-settings");
         click(cx, "tab-llm");
         type_text(cx, "llm-base-url", "https://api.example.com/v1");
+        type_text(cx, "llm-api-key", "sk-test");
+        click(cx, "btn-fmt-anthropic");
         click(cx, "tab-scan");
         type_text(cx, "file-ext-input", "log,tmp");
         click(cx, "btn-settings-close");
+        type_text(cx, "dir-input", "/tmp");
+        click(cx, "scope-plus");
 
         let loaded = config::load_from(&cfg_path);
         assert_eq!(loaded.llm_base_url, "https://api.example.com/v1");
+        assert_eq!(loaded.llm_api_key, "sk-test");
+        assert_eq!(loaded.llm_format, llm::LlmFormat::AnthropicMessages);
         assert_eq!(loaded.file_ext_text, "log,tmp");
+        assert!(!loaded.scope_only);
 
         // 最小窗口尺寸下关键按钮仍可点击（布局不裁切）。
         cx.simulate_resize(size(px(960.0), px(640.0)));
