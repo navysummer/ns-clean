@@ -183,8 +183,9 @@ fn ancestors_inclusive(dir: &Path) -> Vec<PathBuf> {
     let mut has_root = false;
     for c in dir.components() {
         match c {
+            Component::Prefix(p) => cur.push(p.as_os_str()),
             Component::RootDir => {
-                cur.push("/");
+                cur.push(std::path::MAIN_SEPARATOR.to_string());
                 has_root = true;
             }
             Component::Normal(s) => cur.push(s),
