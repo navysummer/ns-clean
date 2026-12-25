@@ -574,6 +574,9 @@ impl CleanApp {
         // 新请求会取代旧请求：忙碌状态只跟随最新请求，避免旧响应被丢弃后永久卡在“分析中”。
         self.ai_busy = matches!(purpose, LlmPurpose::ScanAdvice);
         self.ai_clean_loading = matches!(purpose, LlmPurpose::CleanReview);
+        if matches!(purpose, LlmPurpose::CleanReview) && self.ai_result == "AI 分析中…" {
+            self.ai_result.clear();
+        }
     }
 
     fn spawn_llm_request(&mut self, prompt: String, purpose: LlmPurpose, cx: &mut Context<Self>) {
@@ -4446,9 +4449,11 @@ mod ui_tests {
         cx.update(|_, cx| {
             view.update(cx, |app, _| {
                 app.ai_busy = true;
+                app.ai_result = "AI 分析中…".into();
                 app.mark_llm_request(LlmPurpose::CleanReview);
                 assert!(!app.ai_busy, "清理复核取代扫描建议后应清除扫描忙碌态");
                 assert!(app.ai_clean_loading);
+                assert!(app.ai_result.is_empty(), "被取代的扫描建议占位文案应清除");
 
                 app.ai_clean_loading = true;
                 app.mark_llm_request(LlmPurpose::ScanAdvice);
