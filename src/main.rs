@@ -4641,6 +4641,45 @@ mod ui_tests {
     }
 
     #[gpui::test]
+    fn ui_clean_failure_keeps_item_for_rescan(cx: &mut TestAppContext) {
+        let base = fixture("clean-fail");
+        std::fs::write(base.join("a.log"), b"a").unwrap();
+        std::fs::write(base.join("b.log"), b"b").unwrap();
+        let (view, cx) = new_app(cx);
+        type_text(cx, "dir-input", &base.display().to_string());
+        click(cx, "btn-scan");
+        cx.run_until_parked();
+        draw(cx);
+        assert_eq!(read(cx, &view, |a| a.candidates.len()), 2);
+
+        click(cx, "btn-expand-all");
+        let a_id = read(cx, &view, |a| {
+            tree::flatten_with_selection(&a.roots, &a.expanded, &a.selection)
+                .into_iter()
+                .find(|r| r.name == "a.log")
+                .map(|r| r.id)
+                .unwrap()
+        });
+        click(cx, leak(format!("chk-{a_id}")));
+
+        // 扫描后把 a.log 换成同名目录，执行时会被复核跳过并保留在列表中。
+        std::fs::remove_file(base.join("a.log")).unwrap();
+        std::fs::create_dir(base.join("a.log")).unwrap();
+        click(cx, "btn-clean");
+        click(cx, "btn-exec");
+        cx.run_until_parked();
+        draw(cx);
+        assert!(read(cx, &view, |a| matches!(a.phase, Phase::Done)));
+        assert_eq!(read(cx, &view, |a| a.candidates.len()), 2, "失败项应保留供复扫");
+        assert!(read(cx, &view, |a| a.selection.contains(&base.join("a.log"))));
+        assert!(read(cx, &view, |a| a.batch_line.contains("未处理 1 项")));
+        assert!(read(cx, &view, |a| a.status.contains("未处理 1 项")));
+        assert!(base.join("b.log").exists(), "未勾选的 b.log 必须保留");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[gpui::test]
     fn ui_ai_review_failure_does_not_block_confirm(cx: &mut TestAppContext) {
         use std::io::{Read, Write};
         use std::net::TcpListener;
