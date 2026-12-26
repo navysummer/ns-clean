@@ -28,13 +28,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macOS：Apple Silicon 与 Intel 原生构建。
+          # macOS：统一在 Intel runner 构建，ARM64 通过交叉编译产出。
+          # GitHub 托管 macOS ARM64 runner 近期容量紧张，任务可能长时间无法分配；
+          # Intel runner 可稳定获取，且 macOS SDK 支持 aarch64-apple-darwin 交叉链接。
           # macOS 已不支持 32 位 x86 / ARM32，Rust 也无对应标准库目标。
           - os: macos-15-intel
             platform: macos
             arch: x86_64
             target: x86_64-apple-darwin
-          - os: macos-15
+          - os: macos-15-intel
             platform: macos
             arch: arm64
             target: aarch64-apple-darwin
