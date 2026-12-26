@@ -103,6 +103,13 @@ jobs:
           echo "ZIG=$zig_dir/zig" >> "$GITHUB_ENV"
           "$zig_dir/zig" version
 
+      - name: Install Linux packaging tools
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm
+
       - name: Locate fxc.exe (Windows shaders)
         if: matrix.platform == 'windows'
         shell: pwsh
@@ -134,52 +141,177 @@ jobs:
             version="0.0.0-main-${short_sha}"
             artifact_version="main-${short_sha}"
           fi
+          pkg_version="${version//-/.}"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "pkg_version=${pkg_version}" >> "$GITHUB_OUTPUT"
           echo "artifact_version=${artifact_version}" >> "$GITHUB_OUTPUT"
-          echo "Building version ${version} (artifact ${artifact_version})"
+          echo "Building version ${version} (package ${pkg_version}, artifact ${artifact_version})"
 
       - name: Build release
         shell: bash
         run: cargo build --release --locked --target ${{ matrix.target }}
 
-      - name: Package (Unix)
-        if: matrix.platform != 'windows'
-        shell: bash
-        run: |
-          set -euo pipefail
-          name="ns-clean-${{ steps.version.outputs.artifact_version }}-${{ matrix.platform }}-${{ matrix.arch }}"
-          mkdir -p "dist/$name"
-          cp "target/${{ matrix.target }}/release/ns-clean" "dist/$name/ns-clean"
-          cp README.md LICENSE "dist/$name/"
-          tar -czf "dist/$name.tar.gz" -C dist "$name"
-          ls -lh "dist/$name.tar.gz"
-
-      - name: Package (Windows)
+      - name: Package (Windows exe)
         if: matrix.platform == 'windows'
         shell: pwsh
         run: |
-          $name = "ns-clean-${{ steps.version.outputs.artifact_version }}-${{ matrix.platform }}-${{ matrix.arch }}"
-          New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/ns-clean.exe" "dist/$name/ns-clean.exe"
-          Copy-Item -Path README.md, LICENSE -Destination "dist/$name/"
-          Compress-Archive -Path "dist/$name" -DestinationPath "dist/$name.zip" -Force
-          Get-Item "dist/$name.zip" | Format-List Name, Length
+          $name = "ns-clean-${{ steps.version.outputs.artifact_version }}-windows-${{ matrix.arch }}.exe"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/ns-clean.exe" "dist/$name"
+          Get-Item "dist/$name" | Format-List Name, Length
 
-      - name: Upload build artifact (Unix)
-        if: matrix.platform != 'windows'
-        uses: actions/upload-artifact@v4
-        with:
-          name: ns-clean-${{ steps.version.outputs.artifact_version }}-${{ matrix.platform }}-${{ matrix.arch }}
-          path: dist/*.tar.gz
-          if-no-files-found: error
-          retention-days: 14
+      - name: Package (Linux deb/rpm)
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ steps.version.outputs.pkg_version }}"
+          artifact_version="${{ steps.version.outputs.artifact_version }}"
+          arch="${{ matrix.arch }}"
+          case "$arch" in
+            x86_64) deb_arch=amd64; rpm_arch=x86_64 ;;
+            x86) deb_arch=i386; rpm_arch=i686 ;;
+            arm32) deb_arch=armhf; rpm_arch=armv7hl ;;
+            arm64) deb_arch=arm64; rpm_arch=aarch64 ;;
+            *) echo "unsupported arch: $arch" >&2; exit 1 ;;
+          esac
+
+          bin="target/${{ matrix.target }}/release/ns-clean"
+          stage="dist/linux-stage"
+          rm -rf "$stage" dist/rpmbuild
+          mkdir -p "$stage/usr/bin" "$stage/usr/share/applications" "$stage/usr/share/doc/ns-clean" "$stage/DEBIAN"
+          install -m 0755 "$bin" "$stage/usr/bin/ns-clean"
+          install -m 0644 README.md "$stage/usr/share/doc/ns-clean/README.md"
+          install -m 0644 LICENSE "$stage/usr/share/doc/ns-clean/LICENSE"
+          cat > "$stage/usr/share/applications/ns-clean.desktop" <<'EOF'
+          [Desktop Entry]
+          Type=Application
+          Name=清痕
+          Name[en]=ns-clean
+          Comment=谨慎清理桌面缓存与临时文件
+          Exec=ns-clean
+          Terminal=false
+          Categories=Utility;System;
+          EOF
+
+          cat > "$stage/DEBIAN/control" <<EOF
+          Package: ns-clean
+          Version: ${version}
+          Section: utils
+          Priority: optional
+          Architecture: ${deb_arch}
+          Maintainer: navysummer <navysummer@yeah.net>
+          Description: 清痕 - 谨慎的桌面清理工具
+           A Rust + GPUI desktop cleanup tool that scans caches and temporary files
+           in read-only mode, previews candidates, and only deletes confirmed files.
+          EOF
+          dpkg-deb --build --root-owner-group "$stage" "dist/ns-clean-${artifact_version}-linux-${arch}.deb"
+
+          rpm_top="$PWD/dist/rpmbuild"
+          mkdir -p "$rpm_top/BUILD" "$rpm_top/RPMS" "$rpm_top/SOURCES" "$rpm_top/SPECS" "$rpm_top/SRPMS"
+          cp "$bin" "$rpm_top/SOURCES/ns-clean"
+          cp "$stage/usr/share/applications/ns-clean.desktop" "$rpm_top/SOURCES/ns-clean.desktop"
+          cp README.md LICENSE "$rpm_top/SOURCES/"
+          cat > "$rpm_top/SPECS/ns-clean.spec" <<EOF
+          %global debug_package %{nil}
+          Name: ns-clean
+          Version: ${version}
+          Release: 1
+          Summary: 清痕 - 谨慎的桌面清理工具
+          License: Apache-2.0
+          URL: https://github.com/navysummer/ns-clean
+          Source0: ns-clean
+          Source1: ns-clean.desktop
+          Source2: README.md
+          Source3: LICENSE
+
+          %description
+          清痕是一款 Rust + GPUI 的桌面清理工具：只读扫描、树形预览、逐项确认后清理。
+
+          %install
+          install -Dm755 %{_sourcedir}/ns-clean %{buildroot}/usr/bin/ns-clean
+          install -Dm644 %{_sourcedir}/ns-clean.desktop %{buildroot}/usr/share/applications/ns-clean.desktop
+          install -Dm644 %{_sourcedir}/README.md %{buildroot}/usr/share/doc/ns-clean/README.md
+          install -Dm644 %{_sourcedir}/LICENSE %{buildroot}/usr/share/doc/ns-clean/LICENSE
+
+          %files
+          /usr/bin/ns-clean
+          /usr/share/applications/ns-clean.desktop
+          /usr/share/doc/ns-clean/README.md
+          /usr/share/doc/ns-clean/LICENSE
+          EOF
+          rpmbuild --define "_topdir $rpm_top" --define "__os_install_post %{nil}" --target "$rpm_arch" -bb "$rpm_top/SPECS/ns-clean.spec"
+          cp "$rpm_top"/RPMS/*/ns-clean-*.rpm "dist/ns-clean-${artifact_version}-linux-${arch}.rpm"
+          ls -lh "dist/ns-clean-${artifact_version}-linux-${arch}.deb" "dist/ns-clean-${artifact_version}-linux-${arch}.rpm"
+
+      - name: Package (macOS dmg)
+        if: matrix.platform == 'macos'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${{ steps.version.outputs.pkg_version }}"
+          artifact_version="${{ steps.version.outputs.artifact_version }}"
+          arch="${{ matrix.arch }}"
+          app="dist/ns-clean.app"
+          rm -rf "$app" dist/dmg-root
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp "target/${{ matrix.target }}/release/ns-clean" "$app/Contents/MacOS/ns-clean"
+          chmod +x "$app/Contents/MacOS/ns-clean"
+          cp README.md LICENSE "$app/Contents/Resources/"
+          cat > "$app/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
+            <key>CFBundleDisplayName</key><string>清痕</string>
+            <key>CFBundleExecutable</key><string>ns-clean</string>
+            <key>CFBundleIdentifier</key><string>com.navysummer.ns-clean</string>
+            <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+            <key>CFBundleName</key><string>清痕</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>${version}</string>
+            <key>CFBundleVersion</key><string>${version}</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>NSPrincipalClass</key><string>NSApplication</string>
+          </dict>
+          </plist>
+          EOF
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          mkdir -p dist/dmg-root
+          cp -R "$app" dist/dmg-root/
+          ln -s /Applications dist/dmg-root/Applications
+          hdiutil create -volname "清痕 ${version}" -srcfolder dist/dmg-root -ov -format UDZO "dist/ns-clean-${artifact_version}-macos-${arch}.dmg"
+          ls -lh "dist/ns-clean-${artifact_version}-macos-${arch}.dmg"
 
       - name: Upload build artifact (Windows)
         if: matrix.platform == 'windows'
         uses: actions/upload-artifact@v4
         with:
-          name: ns-clean-${{ steps.version.outputs.artifact_version }}-${{ matrix.platform }}-${{ matrix.arch }}
-          path: dist/*.zip
+          name: ns-clean-${{ steps.version.outputs.artifact_version }}-windows-${{ matrix.arch }}
+          path: dist/*.exe
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build artifact (Linux)
+        if: matrix.platform == 'linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ns-clean-${{ steps.version.outputs.artifact_version }}-linux-${{ matrix.arch }}
+          path: |
+            dist/*.deb
+            dist/*.rpm
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build artifact (macOS)
+        if: matrix.platform == 'macos'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ns-clean-${{ steps.version.outputs.artifact_version }}-macos-${{ matrix.arch }}
+          path: dist/*.dmg
           if-no-files-found: error
           retention-days: 14
 

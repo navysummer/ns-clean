@@ -203,10 +203,14 @@ fxc；或在任何能跑 Linux dxc 的环境用 `tools/build-d3d11-shaders.sh` �
 
   > macOS 已不支持 32 位 x86 / ARM32，Rust 也没有对应标准库目标；Windows ARM32
   > （`thumbv7a-pc-windows-msvc`）没有 rustup 标准库，因此这三个组合不在矩阵中。
-- **产物命名**：`ns-clean-<版本>-<平台>-<架构>.tar.gz`（macOS / Linux）或 `.zip`（Windows），包内含可执行文件、`README.md`、`LICENSE`；tag 构建的 `<版本>` 即 tag 名（如 `v0.0.1`）。
+- **产物类型与命名**：
+  - Windows：`ns-clean-<版本>-windows-<架构>.exe`（独立可执行文件，静态 CRT）。
+  - Linux：`ns-clean-<版本>-linux-<架构>.deb` 与 `.rpm`（安装到 `/usr/bin/ns-clean`，附带 `.desktop` 与文档；架构映射 `x86_64→amd64/x86_64`、`x86→i386/i686`、`arm32→armhf/armv7hl`、`arm64→arm64/aarch64`）。
+  - macOS：`ns-clean-<版本>-macos-<架构>.dmg`（内含 `ns-clean.app` 与 `/Applications` 链接，已做 ad-hoc 签名，未公证）。
+  - tag 构建的 `<版本>` 即 tag 名（如 `v0.0.1`）。
 - **main 分支**：版本为 `0.0.0-main-<短 SHA>`，产物上传为 GitHub Actions artifact，不创建 Release。
-- **tag 发布**：推送 `v0.0.1` 这类 tag 时，构建全部矩阵后创建同名 GitHub Release（名称 `清痕 v0.0.1`），并把全部平台/架构产物（如 `ns-clean-v0.0.1-macos-arm64.tar.gz`）上传到该 Release。
-- **构建方式**：macOS 统一在 `macos-15-intel` 构建（x86_64 原生、arm64 交叉编译，避开 GitHub 托管 ARM64 macOS runner 容量不足导致的任务无法分配）；Windows 原生 MSVC 构建（自动定位 `fxc.exe` 编译 D3D11 着色器）；Linux 在 `ubuntu-latest` 安装 Zig 0.17.1 交叉构建各架构。
+- **tag 发布**：推送 `v0.0.1` 这类 tag 时，构建全部矩阵后创建同名 GitHub Release（名称 `清痕 v0.0.1`），并把全部平台/架构产物（如 `ns-clean-v0.0.1-macos-arm64.dmg`、`ns-clean-v0.0.1-windows-x86_64.exe`、`ns-clean-v0.0.1-linux-x86_64.deb` / `.rpm`）上传到该 Release。
+- **构建方式**：macOS 统一在 `macos-15-intel` 构建（x86_64 原生、arm64 交叉编译，避开 GitHub 托管 ARM64 macOS runner 容量不足导致的任务无法分配），用 `hdiutil` 生成 DMG；Windows 原生 MSVC 构建（自动定位 `fxc.exe` 编译 D3D11 着色器）并直接产出 `.exe`；Linux 在 `ubuntu-latest` 安装 Zig 0.17.1 交叉构建各架构，用 `dpkg-deb` 与 `rpmbuild` 生成 `.deb` / `.rpm`。
 
 ## 已知边界
 
