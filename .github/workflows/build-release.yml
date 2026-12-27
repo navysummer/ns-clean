@@ -184,10 +184,11 @@ jobs:
           bin="target/${{ matrix.target }}/release/ns-clean"
           stage="dist/linux-stage"
           rm -rf "$stage" dist/rpmbuild
-          mkdir -p "$stage/usr/bin" "$stage/usr/share/applications" "$stage/usr/share/doc/ns-clean" "$stage/DEBIAN"
+          mkdir -p "$stage/usr/bin" "$stage/usr/share/applications" "$stage/usr/share/doc/ns-clean" "$stage/usr/share/icons/hicolor/scalable/apps" "$stage/DEBIAN"
           install -m 0755 "$bin" "$stage/usr/bin/ns-clean"
           install -m 0644 README.md "$stage/usr/share/doc/ns-clean/README.md"
           install -m 0644 LICENSE "$stage/usr/share/doc/ns-clean/LICENSE"
+          install -m 0644 assets/icons/icon.svg "$stage/usr/share/icons/hicolor/scalable/apps/ns-clean.svg"
           cat > "$stage/usr/share/applications/ns-clean.desktop" <<'EOF'
           [Desktop Entry]
           Type=Application
@@ -195,6 +196,7 @@ jobs:
           Name[en]=ns-clean
           Comment=谨慎清理桌面缓存与临时文件
           Exec=ns-clean
+          Icon=ns-clean
           Terminal=false
           Categories=Utility;System;
           EOF
@@ -215,7 +217,8 @@ jobs:
           rpm_top="$PWD/dist/rpmbuild"
           mkdir -p "$rpm_top/BUILD" "$rpm_top/RPMS" "$rpm_top/SOURCES" "$rpm_top/SPECS" "$rpm_top/SRPMS"
           cp "$bin" "$rpm_top/SOURCES/ns-clean"
-          cp "$stage/usr/share/applications/ns-clean.desktop" "$rpm_top/SOURCES/ns-clean.desktop"
+          cp "stage/usr/share/applications/ns-clean.desktop" "$rpm_top/SOURCES/ns-clean.desktop"
+          cp "stage/usr/share/icons/hicolor/scalable/apps/ns-clean.svg" "$rpm_top/SOURCES/ns-clean.svg"
           cp README.md LICENSE "$rpm_top/SOURCES/"
           cat > "$rpm_top/SPECS/ns-clean.spec" <<EOF
           %global debug_package %{nil}
@@ -229,6 +232,7 @@ jobs:
           Source1: ns-clean.desktop
           Source2: README.md
           Source3: LICENSE
+          Source4: ns-clean.svg
 
           %description
           清痕是一款 Rust + GPUI 的桌面清理工具：只读扫描、树形预览、逐项确认后清理。
@@ -238,12 +242,14 @@ jobs:
           install -Dm644 %{_sourcedir}/ns-clean.desktop %{buildroot}/usr/share/applications/ns-clean.desktop
           install -Dm644 %{_sourcedir}/README.md %{buildroot}/usr/share/doc/ns-clean/README.md
           install -Dm644 %{_sourcedir}/LICENSE %{buildroot}/usr/share/doc/ns-clean/LICENSE
+          install -Dm644 %{_sourcedir}/ns-clean.svg %{buildroot}/usr/share/icons/hicolor/scalable/apps/ns-clean.svg
 
           %files
           /usr/bin/ns-clean
           /usr/share/applications/ns-clean.desktop
           /usr/share/doc/ns-clean/README.md
           /usr/share/doc/ns-clean/LICENSE
+          /usr/share/icons/hicolor/scalable/apps/ns-clean.svg
           EOF
           rpmbuild --define "_topdir $rpm_top" --define "__os_install_post %{nil}" --target "$rpm_arch" -bb "$rpm_top/SPECS/ns-clean.spec"
           cp "$rpm_top"/RPMS/*/ns-clean-*.rpm "dist/ns-clean-${artifact_version}-linux-${arch}.rpm"
@@ -270,6 +276,7 @@ jobs:
           cp "target/$target/release/ns-clean" "$app/Contents/MacOS/ns-clean"
           chmod +x "$app/Contents/MacOS/ns-clean"
           cp README.md LICENSE "$app/Contents/Resources/"
+          cp assets/icons/icon.icns "$app/Contents/Resources/icon.icns"
           cat > "$app/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -278,6 +285,7 @@ jobs:
             <key>CFBundleDevelopmentRegion</key><string>zh_CN</string>
             <key>CFBundleDisplayName</key><string>清痕</string>
             <key>CFBundleExecutable</key><string>ns-clean</string>
+            <key>CFBundleIconFile</key><string>icon</string>
             <key>CFBundleIdentifier</key><string>com.navysummer.ns-clean</string>
             <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
             <key>CFBundleName</key><string>清痕</string>
