@@ -21,25 +21,22 @@ env:
 
 jobs:
   build:
-    name: ${{ matrix.platform }}-${{ matrix.arch }} (${{ matrix.target }})
+    name: ${{ matrix.platform }}-${{ matrix.arch }} (${{ matrix.targets || matrix.target }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          # macOS：统一在 Intel runner 构建，ARM64 通过交叉编译产出。
-          # GitHub 托管 macOS ARM64 runner 近期容量紧张，任务可能长时间无法分配；
-          # Intel runner 可稳定获取，且 macOS SDK 支持 aarch64-apple-darwin 交叉链接。
+          # macOS：合并到单个 Intel runner 上顺序构建两个架构，ARM64 通过交叉编译产出。
+          # GitHub 托管 macOS runner 容量紧张，申请两个 runner 时作业经常长时间排队甚至
+          # 无法分配（not acquired by Runner）；单 runner 顺序构建可避免第二次排队，
+          # 同时省一半 macOS 计费分钟数。
           # macOS 已不支持 32 位 x86 / ARM32，Rust 也无对应标准库目标。
           - os: macos-15-intel
             platform: macos
-            arch: x86_64
-            target: x86_64-apple-darwin
-          - os: macos-15-intel
-            platform: macos
-            arch: arm64
-            target: aarch64-apple-darwin
+            arch: x86_64+arm64
+            targets: x86_64-apple-darwin aarch64-apple-darwin
 
           # Windows：x64 / x86 在 windows-latest 构建，ARM64 在原生 ARM runner 构建。
           # Windows ARM32（thumbv7a-pc-windows-msvc）没有 rustup 标准库，暂不构建。
@@ -83,12 +80,12 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.targets || matrix.target }}
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.target || matrix.arch }}
 
       - name: Install Zig (Linux cross builds)
         if: matrix.platform == 'linux'
@@ -149,7 +146,15 @@ jobs:
 
       - name: Build release
         shell: bash
-        run: cargo build --release --locked --target ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          targets="${{ matrix.targets }}"
+          [ -n "$targets" ] || targets="${{ matrix.target }}"
+          for target in $targets; do
+            echo "::group::cargo build --release --target $target"
+            cargo build --release --locked --target "$target"
+            echo "::endgroup::"
+          done
 
       - name: Package (Windows exe)
         if: matrix.platform == 'windows'
@@ -251,11 +256,18 @@ jobs:
           set -euo pipefail
           version="${{ steps.version.outputs.pkg_version }}"
           artifact_version="${{ steps.version.outputs.artifact_version }}"
-          arch="${{ matrix.arch }}"
+          targets="${{ matrix.targets }}"
+          [ -n "$targets" ] || targets="${{ matrix.target }}"
+          for target in $targets; do
+          case "$target" in
+            x86_64-apple-darwin) arch=x86_64 ;;
+            aarch64-apple-darwin) arch=arm64 ;;
+            *) echo "unsupported target: $target" >&2; exit 1 ;;
+          esac
           app="dist/ns-clean.app"
           rm -rf "$app" dist/dmg-root
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-          cp "target/${{ matrix.target }}/release/ns-clean" "$app/Contents/MacOS/ns-clean"
+          cp "target/$target/release/ns-clean" "$app/Contents/MacOS/ns-clean"
           chmod +x "$app/Contents/MacOS/ns-clean"
           cp README.md LICENSE "$app/Contents/Resources/"
           cat > "$app/Contents/Info.plist" <<EOF
@@ -285,6 +297,7 @@ jobs:
           ln -s /Applications dist/dmg-root/Applications
           hdiutil create -volname "清痕 ${version}" -srcfolder dist/dmg-root -ov -format UDZO "dist/ns-clean-${artifact_version}-macos-${arch}.dmg"
           ls -lh "dist/ns-clean-${artifact_version}-macos-${arch}.dmg"
+          done
 
       - name: Upload build artifact (Windows)
         if: matrix.platform == 'windows'
@@ -310,7 +323,7 @@ jobs:
         if: matrix.platform == 'macos'
         uses: actions/upload-artifact@v4
         with:
-          name: ns-clean-${{ steps.version.outputs.artifact_version }}-macos-${{ matrix.arch }}
+          name: ns-clean-${{ steps.version.outputs.artifact_version }}-macos
           path: dist/*.dmg
           if-no-files-found: error
           retention-days: 14
