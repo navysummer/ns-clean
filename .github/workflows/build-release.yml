@@ -2,8 +2,6 @@ name: Build & Release
 
 on:
   push:
-    branches:
-      - main
     tags:
       - 'v*'
 
@@ -13,7 +11,7 @@ permissions:
 
 concurrency:
   group: build-release-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -130,14 +128,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            version="${GITHUB_REF_NAME#v}"
-            artifact_version="${GITHUB_REF_NAME}"
-          else
-            short_sha="${GITHUB_SHA::7}"
-            version="0.0.0-main-${short_sha}"
-            artifact_version="main-${short_sha}"
+          if [[ "${GITHUB_REF_TYPE}" != "tag" ]]; then
+            echo "仅支持推送 tag 触发构建，当前 ref: ${GITHUB_REF}" >&2
+            exit 1
           fi
+          version="${GITHUB_REF_NAME#v}"
+          artifact_version="${GITHUB_REF_NAME}"
           pkg_version="${version//-/.}"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
           echo "pkg_version=${pkg_version}" >> "$GITHUB_OUTPUT"
@@ -339,7 +335,7 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: build
-    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write
